@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/cli.ts",
     "app": "cargo run --release --manifest-path app/Cargo.toml",
+    "app:package": "node scripts/prepare-engine.mjs && cargo build --release --manifest-path app/Cargo.toml && cd app && cargo packager --release",
     "app:build": "cargo build --release --manifest-path app/Cargo.toml",
     "test": "vitest run",
     "typecheck": "tsc",
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "deck-generation-core": "npm:@tklsn/generation-core@0.1.5",
+    "esbuild": "^0.28.2",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "typescript": "^7.1.2",

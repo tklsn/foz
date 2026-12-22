@@ -1,0 +1,3 @@
+# O binário do esbuild vem como dependência opcional; o script de instalação dele não é necessário.
+allowBuilds:
+  esbuild: false

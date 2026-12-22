@@ -11,7 +11,7 @@ export interface RunResult {
 type Run = (command: 'login' | 'logout') => Promise<RunResult>
 
 const BINARY = fileURLToPath(
-  new URL(`../app/target/release/strateegia-app${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
+  new URL(`../app/target/release/foz${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
 )
 
 const runApp: Run = async (command) => {

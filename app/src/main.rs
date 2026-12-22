@@ -15,6 +15,6 @@ fn main() -> anyhow::Result<()> {
         ["login"] => login::run(login::Mode::Interactive),
         ["login", "--silent"] => login::run(login::Mode::Silent),
         ["logout"] => login::run(login::Mode::Logout),
-        _ => anyhow::bail!("Uso: strateegia-app [login [--silent] | logout]"),
+        _ => anyhow::bail!("Uso: foz [login [--silent] | logout]"),
     }
 }

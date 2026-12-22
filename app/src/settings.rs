@@ -11,10 +11,16 @@ pub struct Settings {
     pub output: Option<PathBuf>,
 }
 
-fn file() -> Option<PathBuf> {
+/// Preferências e configuração da IA.
+pub fn dir() -> Option<PathBuf> {
     // `STRATEEGIA_CONFIG` serve para testar sem mexer nas preferências reais.
     let dir = std::env::var_os("STRATEEGIA_CONFIG").map(PathBuf::from).or_else(dirs::config_dir)?;
-    Some(dir.join("strateegia-deliverables").join("settings.json"))
+    // O nome de antes do Foz, para não perder as preferências de quem já usava.
+    Some(dir.join("strateegia-deliverables"))
+}
+
+fn file() -> Option<PathBuf> {
+    Some(dir()?.join("settings.json"))
 }
 
 impl Settings {

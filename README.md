@@ -1,6 +1,8 @@
-# strateegia-deliverables
+<img src="brand/foz-icon.svg" width="96" alt="">
 
-Converte um projeto do [Strateegia](https://strateegia.digital) em entregáveis, usando o motor de geração do **Sofia** e do **D.E.C.K** ([`@tklsn/generation-core`](https://github.com/tklsn/generation-core)).
+# Foz
+
+**Das discussões às entregas.** O Foz converte um projeto do [Strateegia](https://strateegia.digital) em entregáveis, usando o motor de geração do **Sofia** e do **D.E.C.K** ([`@tklsn/generation-core`](https://github.com/tklsn/generation-core)).
 
 ```
 projeto do Strateegia → briefing → contexto → requisitos → plano → escopo → arquitetura → épicos (histórias + BDD)
@@ -35,15 +37,38 @@ pnpm start convert <id>                      # gera os entregáveis
 pnpm app
 ```
 
-Abre uma janela para entrar no Strateegia, escolher o projeto, os mapas e a pasta onde salvar, e gerar os entregáveis, com o progresso na tela. A pasta escolhida é lembrada, e cada projeto ganha uma subpasta própria. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás; por isso precisa do Node e desta pasta para funcionar.
+Abre uma janela para entrar no Strateegia, escolher o projeto, os mapas e a pasta onde salvar, e gerar os entregáveis, com o progresso na tela. A pasta escolhida é lembrada, e cada projeto ganha uma subpasta própria. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás.
 
-Requer o [Rust](https://rustup.rs) estável. A primeira compilação leva alguns minutos.
+*Configurar a IA* abre o arquivo com o modelo e a chave: o `.env` desta pasta ou, no app instalado, o `configuracao.txt` das preferências do usuário. A chave fica nesse arquivo em texto puro.
+
+Requer o [Rust](https://rustup.rs) estável atualizado (`rustup update`). A primeira compilação leva alguns minutos.
 
 | Sistema | Também precisa de |
 | --- | --- |
 | macOS | `xcode-select --install` |
 | Windows | Visual Studio Build Tools (C++); o WebView2 já vem no Windows 11 |
 | Linux | WebKitGTK 4.1 e as [dependências do GPUI](https://gpui.rs/docs/installation/#system-dependencies) |
+
+### Instaladores
+
+O app instalado leva junto o motor e o Node: quem usa não precisa do Node, do Rust nem deste repositório.
+
+| Sistema | Arquivo |
+| --- | --- |
+| Windows (x64) | `.exe`, instala só para o usuário |
+| macOS (Apple Silicon) | `.dmg` |
+| Ubuntu 24.04+ e Debian 13+ (x64) | `.deb` |
+
+Para gerar o instalador do sistema em que você está, use o Node oficial de [nodejs.org](https://nodejs.org), que é copiado para dentro do app:
+
+```bash
+cargo install cargo-packager --locked
+pnpm app:package                       # em app/dist/instaladores/
+```
+
+O workflow *Instaladores* gera os três. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release.
+
+Os instaladores não são assinados com certificado. No macOS, se a abertura for bloqueada, libere em *Ajustes do Sistema → Privacidade e Segurança*. No Windows, o SmartScreen pede para confirmar em *Mais informações → Executar assim mesmo*.
 
 ### Login no Strateegia
 
@@ -91,6 +116,8 @@ cd app && cargo test && cargo clippy --all-targets && cargo fmt --check
 | `app/src/ui.rs` | telas do app |
 | `app/src/engine.rs` | roda o CLI com `--json` e lê os eventos |
 | `app/src/settings.rs` | preferências salvas (pasta de saída) |
+| `scripts/prepare-engine.mjs` | monta o motor que vai no instalador |
+| `brand/` | logo, cores e uso da marca |
 | `app/src/login.rs` | janela de login (WebView do sistema) |
 | `src/briefing.ts` | conteúdo do projeto → texto para a IA |
 | `src/generate.ts` | roda ou continua o pipeline |

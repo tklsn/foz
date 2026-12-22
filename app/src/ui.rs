@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, LazyLock};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -18,15 +19,21 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Bounds, Context, Div, Entity, FontWeight, KeyBinding, Menu, MenuItem, PathPromptOptions,
-    SharedString, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowBounds, WindowDecorations,
-    WindowOptions, actions, div, px, size, transparent_black,
+    AnyElement, App, AsyncApp, Bounds, Context, Div, Entity, FontWeight, Image, ImageFormat, KeyBinding, Menu,
+    MenuItem, PathPromptOptions, SharedString, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
+    WindowBounds, WindowDecorations, WindowOptions, actions, div, img, px, size, transparent_black,
 };
 
 use crate::engine::{Engine, Event, Map, Outcome, Project, Session, Step, StepStatus};
 use crate::settings::Settings;
 
-actions!(strateegia, [Quit]);
+actions!(foz, [Quit]);
+
+/// O mesmo identificador dos instaladores: liga a janela ao ícone do app no Linux.
+const APP_ID: &str = "foz";
+
+static ICON: LazyLock<Arc<Image>> =
+    LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../assets/icon.svg").to_vec())));
 
 pub fn run() {
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
@@ -35,7 +42,7 @@ pub fn run() {
         cx.on_action(|_: &Quit, cx| cx.quit());
         let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
         cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
-        cx.set_menus([Menu::new("Strateegia").items([MenuItem::action("Encerrar", Quit)])]);
+        cx.set_menus([Menu::new("Foz").items([MenuItem::action("Encerrar", Quit)])]);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -48,10 +55,12 @@ pub fn run() {
             window_min_size: Some(size(px(760.), px(480.))),
             // No Linux, quem desenha a moldura é o app. Nos outros sistemas, esta opção não muda nada.
             window_decorations: Some(WindowDecorations::Client),
+            app_id: Some(APP_ID.into()),
             ..TitleBar::window_options()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
             follow_system_theme(window, cx);
+            window.set_window_title("Foz");
             window.observe_window_appearance(follow_system_theme).detach();
             cx.new(|cx| {
                 let mut workspace = Workspace::new(Engine::from_env(), window, cx);
@@ -158,6 +167,15 @@ impl Workspace {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.start("Lendo os seus projetos…", vec!["list".into()], true, cx);
+    }
+
+    /// Abre o arquivo de configuração no editor de texto do sistema.
+    fn configure(&mut self, cx: &mut Context<Self>) {
+        match self.engine.config() {
+            Ok(file) => cx.open_with_system(file),
+            Err(error) => self.error = Some(format!("Não foi possível abrir a configuração: {error}").into()),
+        }
+        cx.notify();
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
@@ -317,8 +335,9 @@ impl Workspace {
             .items_center()
             .justify_center()
             .gap_3()
-            .child(title("Strateegia → Entregáveis").text_2xl())
-            .child(muted("Transforme as discussões de um projeto em requisitos, arquitetura e épicos.", cx))
+            .child(img(ICON.clone()).size(px(88.)))
+            .child(title("Foz").text_3xl())
+            .child(muted("As discussões do Strateegia viram requisitos, arquitetura e épicos.", cx))
             .child(match &self.running {
                 Some((label, _)) => self.progress_row(label.clone(), cx).pt_4().into_any_element(),
                 None => div()
@@ -410,15 +429,29 @@ impl Workspace {
                 }),
             ))
             .child(
-                div().p_2().border_t_1().border_color(cx.theme().sidebar_border).child(
-                    Button::new("sign-out")
-                        .ghost()
-                        .small()
-                        .icon(IconName::LogOut)
-                        .label("Sair da conta")
-                        .disabled(self.busy())
-                        .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-                ),
+                v_flex()
+                    .items_start()
+                    .p_2()
+                    .border_t_1()
+                    .border_color(cx.theme().sidebar_border)
+                    .child(
+                        Button::new("configure")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Settings)
+                            .label("Configurar a IA")
+                            .tooltip("Escolha o modelo e informe a chave no arquivo que vai abrir")
+                            .on_click(cx.listener(|this, _, _, cx| this.configure(cx))),
+                    )
+                    .child(
+                        Button::new("sign-out")
+                            .ghost()
+                            .small()
+                            .icon(IconName::LogOut)
+                            .label("Sair da conta")
+                            .disabled(self.busy())
+                            .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
+                    ),
             )
     }
 
@@ -674,19 +707,19 @@ fn follow_system_theme(window: &mut Window, cx: &mut App) {
     Theme::sync_system_appearance(Some(window), cx);
 }
 
-/// A cor do Strateegia nos botões e caixas de seleção, nos dois temas.
+/// A cor do Foz nos botões e caixas de seleção, nos dois temas.
 fn brand_themes(cx: &mut App) {
     let theme = Theme::global_mut(cx);
     for config in [&mut theme.light_theme, &mut theme.dark_theme] {
         let colors = &mut Rc::make_mut(config).colors;
         let set = |color: &'static str| Some(SharedString::from(color));
-        colors.primary = set("#E5325E");
-        colors.primary_hover = set("#D42852");
-        colors.primary_active = set("#BC2047");
+        colors.primary = set("#0B6E75");
+        colors.primary_hover = set("#095D63");
+        colors.primary_active = set("#074C51");
         colors.primary_foreground = set("#FFFFFF");
-        colors.button_primary = set("#E5325E");
-        colors.button_primary_hover = set("#D42852");
-        colors.button_primary_active = set("#BC2047");
+        colors.button_primary = set("#0B6E75");
+        colors.button_primary_hover = set("#095D63");
+        colors.button_primary_active = set("#074C51");
         colors.button_primary_foreground = set("#FFFFFF");
     }
 }
