@@ -9,6 +9,8 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env src/cli.ts",
+    "app": "cargo run --release --manifest-path app/Cargo.toml",
+    "app:build": "cargo build --release --manifest-path app/Cargo.toml",
     "test": "vitest run",
     "typecheck": "tsc",
     "lint": "oxlint",

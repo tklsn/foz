@@ -49,8 +49,8 @@ function render(project: ProjectContent, limit: number): Briefing {
   return { text: lines.join('\n'), omitted }
 }
 
-/** Mantém o maior número de contribuições por pergunta (as mais apoiadas) que cabe em `maxChars`. */
-export function buildBriefing(project: ProjectContent, maxChars: number): Briefing {
+/** Texto completo ou, com `maxChars`, o maior número de contribuições por pergunta (as mais apoiadas) que cabe nele. */
+export function buildBriefing(project: ProjectContent, maxChars = Infinity): Briefing {
   const full = render(project, Infinity)
   if (full.text.length <= maxChars) return full
 

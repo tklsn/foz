@@ -16,7 +16,7 @@ Requer Node 22.18+ e pnpm. Os pacotes `@tklsn/*` são privados: coloque um token
 
 ```bash
 pnpm install
-cp .env.example .env   # preencha as credenciais do Strateegia e da IA
+cp .env.example .env   # escolha o modelo; a chave pode vir do shell (ex.: OPENAI_API_KEY)
 ```
 
 ## Usar
@@ -28,6 +28,28 @@ pnpm start convert <id>                      # gera os entregáveis
 ```
 
 `pnpm start --help` mostra todas as opções. Se a geração for interrompida ou algum artefato falhar, rode o mesmo comando: ela continua de onde parou. Se o projeto mudou no Strateegia, use `--fresh` para gerar tudo de novo.
+
+## App
+
+```bash
+pnpm app
+```
+
+Abre uma janela para entrar no Strateegia, escolher o projeto e os mapas e gerar os entregáveis, com o progresso na tela. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás; por isso precisa do Node e desta pasta para funcionar.
+
+Requer o [Rust](https://rustup.rs) estável. A primeira compilação leva alguns minutos.
+
+| Sistema | Também precisa de |
+| --- | --- |
+| macOS | `xcode-select --install` |
+| Windows | Visual Studio Build Tools (C++); o WebView2 já vem no Windows 11 |
+| Linux | WebKitGTK 4.1 e as [dependências do GPUI](https://gpui.rs/docs/installation/#system-dependencies) |
+
+### Login no Strateegia
+
+O login abre a página do Strateegia no WebView do sistema, com e-mail e senha, verificação em duas etapas, Google ou Microsoft. O Google pode recusar o login dentro de um WebView. A sessão fica salva nos cookies dessa janela; para sair ou trocar de conta, use *Sair* no app ou `pnpm start logout`.
+
+Os comandos do terminal usam a mesma janela e a mesma sessão, depois de `pnpm app:build`. Sem o app ou em automações, preencha `STRATEEGIA_TOKEN`, ou `STRATEEGIA_EMAIL` e `STRATEEGIA_PASSWORD`, no `.env`; quando preenchidos, os comandos do terminal os usam no lugar da janela.
 
 ## O que é gerado
 
@@ -47,7 +69,7 @@ entregaveis/<projeto>/
 
 Pontos visíveis dos mapas: divergência, convergência, ensaio, conversação, status, monitoramento e informes. Um ponto que não puder ser lido gera um aviso e o resto continua.
 
-O briefing tem no máximo 60 mil caracteres (`--max-chars`). Acima disso, ficam as contribuições com mais apoios de cada pergunta, e o total omitido é informado.
+O briefing inclui todas as contribuições. Se ele não couber no modelo, use `--map` para escolher mapas ou `--max-chars <n>` para limitar o tamanho: ficam as contribuições com mais apoios de cada pergunta, e o total omitido é informado.
 
 ## Privacidade
 
@@ -57,11 +79,16 @@ O texto das discussões é enviado ao provedor de IA escolhido. O nome de quem e
 
 ```bash
 pnpm test && pnpm typecheck && pnpm lint && pnpm fmt:check
+cd app && cargo test && cargo clippy --all-targets && cargo fmt --check
 ```
 
 | Arquivo | O que faz |
 | --- | --- |
 | `src/strateegia.ts` | login e leitura do projeto |
+| `src/login.ts` | pede o token à janela de login do app |
+| `app/src/ui.rs` | telas do app |
+| `app/src/engine.rs` | roda o CLI com `--json` e lê os eventos |
+| `app/src/login.rs` | janela de login (WebView do sistema) |
 | `src/briefing.ts` | conteúdo do projeto → texto para a IA |
 | `src/generate.ts` | roda ou continua o pipeline |
 | `src/deliverables.ts` | grava Markdown e `.deck.json` |
