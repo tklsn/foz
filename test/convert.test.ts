@@ -6,8 +6,17 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildBriefing, hasContent } from '../src/briefing.ts'
 import { STATE_FILE } from '../src/deliverables.ts'
-import { generate, resolveProvider } from '../src/generate.ts'
-import { listProjects, plainText, readProject, signIn, toTree } from '../src/strateegia.ts'
+import { findApiKey, generate, resolveProvider, type Step } from '../src/generate.ts'
+import { signInWithApp } from '../src/login.ts'
+import {
+  getProject,
+  listProjects,
+  plainText,
+  readProject,
+  SessionExpiredError,
+  signIn,
+  toTree,
+} from '../src/strateegia.ts'
 
 const position = (col: number) => ({ row: 0, col })
 const author = { id: 'u', name: 'Fulana de Tal', username: 'fulana' }
@@ -138,6 +147,15 @@ describe('leitura do Strateegia', () => {
     await expect(readProject(expired, 'p1')).rejects.toThrow('sessão')
   })
 
+  it('distingue sessão vencida de projeto ilegível', async () => {
+    const failing = (status: number) => () => Promise.reject({ response: { status } })
+    await expect(getProject(failing(401), 'p')).rejects.toThrow(SessionExpiredError)
+    await expect(getProject(failing(404), 'p')).rejects.toThrow('HTTP 404')
+    await expect(getProject(failing(403), 'p')).rejects.toThrow('HTTP 403')
+    const invalidToken = { status: 403, data: { instructions: 'Check authorization field in header' } }
+    await expect(getProject(() => Promise.reject({ response: invalidToken }), 'p')).rejects.toThrow(SessionExpiredError)
+  })
+
   it('lista os projetos até uma página sem novidades', async () => {
     const page = [{ lab: { owner_name: 'Ana' }, projects: [{ id: 'p1', title: 'Horta' }] }]
     // Mesmo que o servidor ignore a paginação e repita a página, termina.
@@ -167,6 +185,14 @@ describe('login', () => {
     expect(await signIn('a', 'x', async () => '123456', client)).toBe('t')
     expect(client.calls[1]!.body).toEqual({ challenge_token: 'c', code: '123456', trust_device: false })
   })
+
+  it('usa o token da janela e explica quando não há um', async () => {
+    const window = (code: number, stdout = '', stderr = '') => signInWithApp(async () => ({ code, stdout, stderr }))
+    expect(await window(0, 't\n')).toBe('t')
+    await expect(window(2)).rejects.toThrow('Login cancelado')
+    await expect(window(0)).rejects.toThrow('Login cancelado')
+    await expect(window(1, '', 'sem rede')).rejects.toThrow('sem rede')
+  })
 })
 
 describe('limite do briefing', () => {
@@ -180,6 +206,7 @@ describe('limite do briefing', () => {
     const points = [{ type: 'Ponto', title: 'T', description: '', topics }]
     const project = { id: 'p', title: 'P', description: '', maps: [{ id: 'm', title: 'M', points }], warnings: [] }
 
+    expect(buildBriefing(project).omitted).toBe(0)
     const { text, omitted } = buildBriefing(project, 2_000)
     expect(text.length).toBeLessThanOrEqual(2_000)
     expect(text.length).toBeGreaterThan(1_700)
@@ -210,8 +237,14 @@ describe('geração', () => {
   })
 
   it('grava os entregáveis e um arquivo que o Deck e o Sofia importam', async () => {
-    const { state, files, failed } = await generate(input())
+    const progress: Step[][] = []
+    const { state, files, failed } = await generate({ ...input(), onSteps: (steps) => progress.push(steps) })
     expect(failed).toEqual([])
+    expect(progress[0]!.map((s) => s.name)).toEqual(expect.arrayContaining(['Contexto', 'Requisitos', 'Épicos']))
+    expect(progress[0]!.every((s) => s.status === 'pending')).toBe(true)
+    expect(progress.some((steps) => steps.some((s) => s.status === 'running'))).toBe(true)
+    expect(progress.at(-1)!.every((s) => s.status === 'done')).toBe(true)
+    expect(progress.at(-1)!).toHaveLength(6 + 2 * state.epics.length)
     for (const file of files) expect(existsSync(join(dir, file)), file).toBe(true)
     expect(files).toEqual(expect.arrayContaining(['02-requisitos.md', '05-arquitetura.md', STATE_FILE]))
     expect(files.some((f) => f.startsWith('epicos/01-'))).toBe(true)
@@ -257,6 +290,14 @@ describe('geração', () => {
     expect(readFileSync(join(dir, STATE_FILE), 'utf8')).toBe(before)
     expect(readFileSync(join(dir, '00-briefing.md'), 'utf8')).toBe('material\n')
     expect((await generate({ ...input(), briefing: 'outro', fresh: true })).state.prompt).toBe('outro')
+  })
+
+  it('usa a chave do provedor que está no shell', () => {
+    const env = { OPENAI_API_KEY: 'shell' }
+    expect(findApiKey('openai/m', env)).toBe('shell')
+    expect(findApiKey('anthropic/m', env)).toBeUndefined()
+    expect(findApiKey('openai/m', { ...env, AI_API_KEY: 'env' })).toBe('env')
+    expect(findApiKey('openai/m', { ...env, AI_BASE_URL: 'https://outra' })).toBeUndefined()
   })
 
   it('valida provedor, modelo e chave', () => {
