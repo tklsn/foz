@@ -11,7 +11,14 @@ import {
 } from '@tklsn/generation-core'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { saveState, STATE_FILE, writeBriefing, writeDeliverables } from './deliverables.ts'
+import { DOCUMENTS, saveState, STATE_FILE, writeBriefing, writeDeliverables } from './deliverables.ts'
+
+export interface Step {
+  name: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+}
+
+const STEP_STATUS: Record<string, Step['status']> = { DOING: 'running', SUCCESS: 'done', FAILURE: 'failed' }
 
 export interface GenerateInput {
   dir: string
@@ -25,7 +32,17 @@ export interface GenerateInput {
   /** Descarta o que já foi gerado em `dir`. */
   fresh?: boolean
   log?: (message: string) => void
+  /** Tentativas que falharam e serão refeitas. */
+  warn?: (message: string) => void
+  /** Todas as etapas conhecidas, a cada mudança. As de cada épico aparecem quando os épicos existem. */
+  onSteps?: (steps: Step[]) => void
   retryDelayMs?: number
+}
+
+/** `AI_API_KEY` ou a variável usual do provedor (ex.: `OPENAI_API_KEY`), que nunca é enviada a uma URL alternativa. */
+export function findApiKey(model: string, env: NodeJS.ProcessEnv): string | undefined {
+  if (env.AI_API_KEY || env.AI_BASE_URL) return env.AI_API_KEY
+  return env[`${model.split('/')[0]!.toUpperCase()}_API_KEY`]
 }
 
 /** `provedor/modelo` → provedor pronto e nome do modelo. */
@@ -58,6 +75,19 @@ function loadState(input: GenerateInput): PipelineState {
   return createState({ title: input.title, prompt: input.briefing, language: input.language, ...target })
 }
 
+/** Etapas na ordem dos arquivos gerados, com nomes para mostrar ao usuário. */
+function listSteps(state: PipelineState): Step[] {
+  const step = (name: string, status?: string): Step => ({ name, status: STEP_STATUS[status ?? ''] ?? 'pending' })
+  return [
+    ...DOCUMENTS.map(([kind, , title]) => step(title, state.status[kind])),
+    step('Épicos', state.status.epics),
+    ...state.epics.flatMap((e) => [
+      step(`${e.name}: cenários BDD`, e.status.bdd),
+      step(`${e.name}: histórias`, e.status.userStories),
+    ]),
+  ]
+}
+
 /** Gera (ou continua) os entregáveis em `dir`, salvando o progresso a cada artefato. */
 export async function generate(
   input: GenerateInput,
@@ -68,20 +98,16 @@ export async function generate(
 
   const reported = new Set<string>()
   const report = () => {
-    const entries: [string, string | undefined][] = [
-      ...Object.entries(state.status),
-      ...state.epics.flatMap((e): [string, string | undefined][] => [
-        [`BDD de "${e.name}"`, e.status.bdd],
-        [`histórias de "${e.name}"`, e.status.userStories],
-      ]),
-    ]
-    for (const [name, status] of entries) {
-      if (status === 'SUCCESS' && !reported.has(name)) {
+    const steps = listSteps(state)
+    for (const { name, status } of steps) {
+      if (status === 'done' && !reported.has(name)) {
         reported.add(name)
         log(`✓ ${name}`)
       }
     }
+    input.onSteps?.(steps)
   }
+  report()
 
   await runPipeline(state, {
     provider: input.provider,
@@ -92,15 +118,12 @@ export async function generate(
       report()
     },
     onError: ({ key, attempt, attempts, error }) =>
-      log(`! ${key}: tentativa ${attempt}/${attempts} falhou (${error instanceof Error ? error.message : 'erro'})`),
+      input.warn?.(
+        `${DOCUMENTS.find(([kind]) => kind === key)?.[2] ?? key}: tentativa ${attempt}/${attempts} falhou (${error instanceof Error ? error.message : 'erro'})`,
+      ),
   })
   saveState(input.dir, state)
 
-  const failed = [
-    ...Object.entries(state.status).flatMap(([key, status]) => (status === 'SUCCESS' ? [] : [key])),
-    ...state.epics.flatMap((e) =>
-      (['bdd', 'userStories'] as const).flatMap((k) => (e.status[k] === 'SUCCESS' ? [] : [`${k} de "${e.name}"`])),
-    ),
-  ]
+  const failed = listSteps(state).flatMap(({ name, status }) => (status === 'done' ? [] : [name]))
   return { state, files: writeDeliverables(input.dir, state), failed }
 }
