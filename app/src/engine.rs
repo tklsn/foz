@@ -24,11 +24,27 @@ pub struct Map {
     pub title: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Step {
+    pub name: String,
+    pub status: StepStatus,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     Projects { projects: Vec<Project> },
     Maps { maps: Vec<Map> },
+    Steps { steps: Vec<Step> },
     Log { message: String },
     Warning { message: String },
     Done { dir: PathBuf },

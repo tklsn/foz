@@ -13,7 +13,7 @@ import { join } from 'node:path'
 
 export const STATE_FILE = 'projeto.deck.json'
 
-const DOCUMENTS: [DocumentKind, string, string][] = [
+export const DOCUMENTS: [DocumentKind, string, string][] = [
   ['expandedPrompt', '01-contexto.md', 'Contexto'],
   ['requirementDocument', '02-requisitos.md', 'Requisitos'],
   ['projectPlan', '03-plano.md', 'Plano do projeto'],

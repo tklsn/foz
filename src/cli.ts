@@ -16,7 +16,8 @@ const HELP = `Uso:
 
 Opções do convert:
   --map <id>          usa só este mapa (pode repetir)
-  --out <pasta>       pasta de saída (padrão: entregaveis/<projeto>)
+  --base <pasta>      onde criar a pasta do projeto (padrão: entregaveis)
+  --out <pasta>       a própria pasta do projeto (padrão: <base>/<projeto>)
   --model <p/modelo>  provedor/modelo (padrão: AI_MODEL)
   --lang <idioma>     idioma dos documentos (padrão: pt-BR)
   --profile compact   para modelos locais pequenos
@@ -62,6 +63,7 @@ async function main() {
     allowPositionals: true,
     options: {
       map: { type: 'string', multiple: true },
+      base: { type: 'string', default: 'entregaveis' },
       out: { type: 'string' },
       model: { type: 'string' },
       lang: { type: 'string', default: 'pt-BR' },
@@ -114,7 +116,7 @@ async function main() {
     warn(`${briefing.omitted} contribuições menos apoiadas ficaram fora do briefing (limite: ${maxChars} caracteres).`)
   }
 
-  const dir = values.out ?? join('entregaveis', slugify(project.title) || projectId)
+  const dir = values.out ?? join(values.base, slugify(project.title) || projectId)
   if (!ai) {
     writeBriefing(dir, briefing.text)
     return emit({ type: 'done', dir: resolve(dir) }, `Briefing gravado em ${join(dir, '00-briefing.md')}`)
@@ -129,7 +131,10 @@ async function main() {
     ...ai,
     profile,
     fresh: values.fresh,
-    log,
+    // O app acompanha pelas etapas.
+    log: JSON_MODE ? undefined : log,
+    warn,
+    onSteps: (steps) => emit({ type: 'steps', steps }),
   })
   if (state.usage) log(`Tokens: ${state.usage.inputTokens} de entrada, ${state.usage.outputTokens} de saída`)
   if (failed.length) {
