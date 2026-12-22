@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildBriefing, hasContent } from '../src/briefing.ts'
 import { STATE_FILE } from '../src/deliverables.ts'
-import { findApiKey, generate, resolveProvider } from '../src/generate.ts'
+import { findApiKey, generate, resolveProvider, type Step } from '../src/generate.ts'
 import { signInWithApp } from '../src/login.ts'
 import {
   getProject,
@@ -237,8 +237,14 @@ describe('geração', () => {
   })
 
   it('grava os entregáveis e um arquivo que o Deck e o Sofia importam', async () => {
-    const { state, files, failed } = await generate(input())
+    const progress: Step[][] = []
+    const { state, files, failed } = await generate({ ...input(), onSteps: (steps) => progress.push(steps) })
     expect(failed).toEqual([])
+    expect(progress[0]!.map((s) => s.name)).toEqual(expect.arrayContaining(['Contexto', 'Requisitos', 'Épicos']))
+    expect(progress[0]!.every((s) => s.status === 'pending')).toBe(true)
+    expect(progress.some((steps) => steps.some((s) => s.status === 'running'))).toBe(true)
+    expect(progress.at(-1)!.every((s) => s.status === 'done')).toBe(true)
+    expect(progress.at(-1)!).toHaveLength(6 + 2 * state.epics.length)
     for (const file of files) expect(existsSync(join(dir, file)), file).toBe(true)
     expect(files).toEqual(expect.arrayContaining(['02-requisitos.md', '05-arquitetura.md', STATE_FILE]))
     expect(files.some((f) => f.startsWith('epicos/01-'))).toBe(true)

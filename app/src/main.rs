@@ -2,6 +2,7 @@
 
 mod engine;
 mod login;
+mod settings;
 mod ui;
 
 fn main() -> anyhow::Result<()> {

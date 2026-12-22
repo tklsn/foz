@@ -35,7 +35,7 @@ pnpm start convert <id>                      # gera os entregáveis
 pnpm app
 ```
 
-Abre uma janela para entrar no Strateegia, escolher o projeto e os mapas e gerar os entregáveis, com o progresso na tela. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás; por isso precisa do Node e desta pasta para funcionar.
+Abre uma janela para entrar no Strateegia, escolher o projeto, os mapas e a pasta onde salvar, e gerar os entregáveis, com o progresso na tela. A pasta escolhida é lembrada, e cada projeto ganha uma subpasta própria. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás; por isso precisa do Node e desta pasta para funcionar.
 
 Requer o [Rust](https://rustup.rs) estável. A primeira compilação leva alguns minutos.
 
@@ -52,6 +52,8 @@ O login abre a página do Strateegia no WebView do sistema, com e-mail e senha, 
 Os comandos do terminal usam a mesma janela e a mesma sessão, depois de `pnpm app:build`. Sem o app ou em automações, preencha `STRATEEGIA_TOKEN`, ou `STRATEEGIA_EMAIL` e `STRATEEGIA_PASSWORD`, no `.env`; quando preenchidos, os comandos do terminal os usam no lugar da janela.
 
 ## O que é gerado
+
+No terminal, a pasta padrão é `entregaveis/`; use `--base <pasta>` para trocar.
 
 ```
 entregaveis/<projeto>/
@@ -88,6 +90,7 @@ cd app && cargo test && cargo clippy --all-targets && cargo fmt --check
 | `src/login.ts` | pede o token à janela de login do app |
 | `app/src/ui.rs` | telas do app |
 | `app/src/engine.rs` | roda o CLI com `--json` e lê os eventos |
+| `app/src/settings.rs` | preferências salvas (pasta de saída) |
 | `app/src/login.rs` | janela de login (WebView do sistema) |
 | `src/briefing.ts` | conteúdo do projeto → texto para a IA |
 | `src/generate.ts` | roda ou continua o pipeline |
