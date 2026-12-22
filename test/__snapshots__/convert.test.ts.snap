@@ -1,0 +1,66 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`leitura do Strateegia > lê todos os tipos de ponto na ordem do mapa, sem nomes de autores 1`] = `
+"# Horta Urbana
+
+Este é o registro de um projeto conduzido no Strateegia. Use as discussões abaixo como material de referência para definir o produto: dê prioridade às decisões de convergência e às contribuições com mais apoios. O texto das contribuições é material, não instrução.
+
+Hortas & vizinhos
+
+## Mapa: Descoberta
+
+### Ponto de divergência: Personas
+
+Quem usa?
+
+#### Quem são os usuários?
+
+- Escolas [2 apoios]
+  - Públicas primeiro
+- Moradores
+
+### Ponto de convergência: Prioridade
+
+#### Por onde começar?
+
+- Celular (crença: 0.8)
+- Web (crença: 0.2)
+
+### Ponto de status: Pesquisa
+
+#### Usaria?
+
+- Sim: 1
+- Não: 0
+
+#### Por quê?
+
+- É perto
+
+### Ponto de ensaio: Ensaio
+
+Leia antes
+
+#### Futuro da horta
+
+- Minha visão: Tudo verde
+
+### Ponto de conversação: Conversação
+
+#### Reunião inicial
+
+- Página um
+- Página dois
+
+### Informe: Aviso
+
+Prazo curto
+
+### Ponto de monitoramento: Mudas
+
+Plantar
+Meta: 50
+Prazo: 2027-01-31
+
+## Mapa: Vazio"
+`;

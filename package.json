@@ -1,0 +1,33 @@
+{
+  "name": "@tklsn/strateegia-deliverables",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Converte um projeto do Strateegia em entregáveis usando o motor do Sofia e do D.E.C.K.",
+  "bin": {
+    "strateegia-deliverables": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
+  },
+  "dependencies": {
+    "@tklsn/generation-core": "^0.2.2",
+    "@tklsn/strateegia-sdk": "^1.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "deck-generation-core": "npm:@tklsn/generation-core@0.1.5",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
