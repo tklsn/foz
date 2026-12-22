@@ -1,6 +1,6 @@
 //! Janela de login do Strateegia, no WebView do sistema (WKWebView, WebView2 ou WebKitGTK).
 //!
-//! Roda num processo próprio (`strateegia-app login`), porque o WebView e o GPUI têm cada um o seu
+//! Roda num processo próprio (`foz login`), porque o WebView e o GPUI têm cada um o seu
 //! laço de eventos. Escreve só o token de acesso no stdout.
 
 use std::io::Write;

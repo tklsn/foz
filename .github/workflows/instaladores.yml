@@ -1,0 +1,95 @@
+name: Instaladores
+
+# Uma tag `v*` publica os instaladores num release; rodar à mão só os gera, para testar.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read # @tklsn/* vêm do GitHub Packages
+
+concurrency:
+  group: instaladores-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: Linux, formats: deb }
+          - { os: macos-latest, name: macOS, formats: dmg }
+          - { os: windows-latest, name: Windows, formats: nsis }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: A tag e o app têm a mesma versão
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      # O Node instalado aqui é o que vai dentro do app.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com/
+          scope: '@tklsn'
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Dependências do sistema
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libasound2-dev libfontconfig-dev libssl-dev libxdo-dev
+
+      - run: rustup update stable && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - run: cargo install cargo-packager --version 0.11.8 --locked
+
+      - run: pnpm test
+
+      - name: Testes do app
+        run: cargo test --release --manifest-path app/Cargo.toml
+
+      - run: pnpm app:package --formats ${{ matrix.formats }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Foz-${{ matrix.name }}
+          path: |
+            app/dist/instaladores/*.deb
+            app/dist/instaladores/*.dmg
+            app/dist/instaladores/*.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: instaladores
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" instaladores/* --repo "$GITHUB_REPOSITORY" --title "Foz ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
