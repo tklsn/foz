@@ -65,6 +65,20 @@ export function plainText(value: string | undefined | null): string {
 
 const statusOf = (error: unknown) => (error as { response?: { status?: number } }).response?.status
 
+/** O token não vale mais: é preciso entrar de novo. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('A sessão do Strateegia expirou.')
+  }
+}
+
+/** A API responde 403 tanto para token inválido quanto para falta de permissão; só o primeiro cita o cabeçalho. */
+function isExpired(error: unknown): boolean {
+  if (error instanceof SessionExpiredError || statusOf(error) === 401) return true
+  const { data } = (error as { response?: { data?: { instructions?: string } } }).response ?? {}
+  return statusOf(error) === 403 && /authorization/i.test(data?.instructions ?? '')
+}
+
 /** Mensagem segura: o erro do axios carrega os cabeçalhos com a credencial, então nunca é repassado inteiro. */
 function describe(error: unknown): string {
   const status = statusOf(error)
@@ -111,8 +125,27 @@ export function createGet(token: string): Get {
     timeout: 30_000,
   })
   client.setSecurityData(token)
-  return async <T>(path: string, query?: Record<string, unknown>) =>
-    (await client.request<T>({ path, method: 'GET', query, secure: true })).data
+  return async <T>(path: string, query?: Record<string, unknown>) => {
+    try {
+      return (await client.request<T>({ path, method: 'GET', query, secure: true })).data
+    } catch (error) {
+      throw isExpired(error) ? new SessionExpiredError() : error
+    }
+  }
+}
+
+interface RawProject {
+  title: string
+  description?: string
+  maps: { id: string; title: string }[]
+}
+
+/** Título, descrição e mapas do projeto, sem o conteúdo dos pontos. */
+export function getProject(get: Get, projectId: string): Promise<RawProject> {
+  return get<RawProject>(`/v1/project/${encodeURIComponent(projectId)}`).catch((error: unknown) => {
+    if (isExpired(error)) throw new SessionExpiredError()
+    throw new Error(`Não foi possível ler o projeto ${projectId} (${describe(error)}).`)
+  })
 }
 
 export async function listProjects(get: Get): Promise<ProjectSummary[]> {
@@ -328,11 +361,7 @@ const readers: Record<string, { label: string; read: Reader }> = {
 
 /** Lê o projeto e os mapas (todos, ou só os de `mapIds`). Um ponto ilegível vira aviso; o resto continua. */
 export async function readProject(get: Get, projectId: string, mapIds: string[] = []): Promise<ProjectContent> {
-  const project = await get<{ title: string; description?: string; maps: { id: string; title: string }[] }>(
-    `/v1/project/${encodeURIComponent(projectId)}`,
-  ).catch((error: unknown) => {
-    throw new Error(`Não foi possível ler o projeto ${projectId} (${describe(error)}).`)
-  })
+  const project = await getProject(get, projectId)
 
   const missing = mapIds.filter((id) => !project.maps.some((m) => m.id === id))
   if (missing.length) throw new Error(`Mapa não encontrado no projeto: ${missing.join(', ')}`)
@@ -343,7 +372,7 @@ export async function readProject(get: Get, projectId: string, mapIds: string[] 
     const map = await get<{
       points: { id: string; point_type: string; visible: boolean; position: { row: number; col: number } }[]
     }>(`/v1/map/${id}`).catch((error: unknown) => {
-      if (statusOf(error) === 401) throw new Error('A sessão do Strateegia expirou.')
+      if (isExpired(error)) throw new SessionExpiredError()
       warnings.push(`Mapa "${title}": ${describe(error)}`)
     })
     if (!map) continue
@@ -363,7 +392,7 @@ export async function readProject(get: Get, projectId: string, mapIds: string[] 
           try {
             return { type: reader.label, ...(await reader.read(get, p.id)) }
           } catch (error) {
-            if (statusOf(error) === 401) throw new Error('A sessão do Strateegia expirou.')
+            if (isExpired(error)) throw new SessionExpiredError()
             warnings.push(`Mapa "${title}", ${reader.label} ${p.id}: ${describe(error)}`)
           }
         }),

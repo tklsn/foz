@@ -28,6 +28,12 @@ export interface GenerateInput {
   retryDelayMs?: number
 }
 
+/** `AI_API_KEY` ou a variável usual do provedor (ex.: `OPENAI_API_KEY`), que nunca é enviada a uma URL alternativa. */
+export function findApiKey(model: string, env: NodeJS.ProcessEnv): string | undefined {
+  if (env.AI_API_KEY || env.AI_BASE_URL) return env.AI_API_KEY
+  return env[`${model.split('/')[0]!.toUpperCase()}_API_KEY`]
+}
+
 /** `provedor/modelo` → provedor pronto e nome do modelo. */
 export function resolveProvider(value: string, apiKey?: string, baseURL?: string) {
   const slash = value.indexOf('/')
