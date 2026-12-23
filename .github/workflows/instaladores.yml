@@ -70,11 +70,15 @@ jobs:
 
       - run: pnpm app:package --formats ${{ matrix.formats }}
 
+      - run: pnpm app:appimage
+        if: runner.os == 'Linux'
+
       - uses: actions/upload-artifact@v4
         with:
           name: Foz-${{ matrix.name }}
           path: |
             app/dist/instaladores/*.deb
+            app/dist/instaladores/*.AppImage
             app/dist/instaladores/*.dmg
             app/dist/instaladores/*.exe
           if-no-files-found: error

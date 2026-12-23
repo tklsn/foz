@@ -1,0 +1,22 @@
+#!/bin/sh
+# O WebKitGTK (janela de login) vem do sistema: embutido, ele quebra em distribuições diferentes da usada no build.
+here=$(dirname "$(readlink -f "$0")")
+problems=$(ldd "$here/usr/bin/foz" 2>&1 | grep 'not found')
+if [ -n "$problems" ]; then
+  case "$problems" in
+    *GLIBC_*) text="Este sistema é antigo demais para o Foz (precisa da glibc 2.39 ou mais nova)." ;;
+    *) text="Faltam bibliotecas do sistema para abrir o Foz. Instale o WebKitGTK 4.1:
+
+Debian e Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libxkbcommon-x11-0
+Fedora: sudo dnf install webkit2gtk4.1 libxkbcommon-x11
+Arch: sudo pacman -S webkit2gtk-4.1 libxkbcommon-x11" ;;
+  esac
+  printf '%s\n\n%s\n' "$text" "$problems" >&2
+  if command -v zenity >/dev/null; then
+    zenity --error --no-markup --title=Foz --text="$text" 2>/dev/null
+  elif command -v kdialog >/dev/null; then
+    kdialog --title Foz --error "$text" 2>/dev/null
+  fi
+  exit 1
+fi
+exec "$here/usr/bin/foz" "$@"
