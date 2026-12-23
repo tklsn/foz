@@ -39,7 +39,7 @@ pnpm app
 
 Abre uma janela para entrar no Strateegia, escolher o projeto, os mapas e a pasta onde salvar, e gerar os entregáveis, com o progresso na tela. A pasta escolhida é lembrada, e cada projeto ganha uma subpasta própria. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás.
 
-*Configurar a IA* abre o arquivo com o modelo e a chave: o `.env` desta pasta ou, no app instalado, o `configuracao.txt` das preferências do usuário. A chave fica nesse arquivo em texto puro.
+Em *Provedores de IA*, escolha onde gerar (Ollama, LM Studio e outros no seu computador; OpenAI, Anthropic, Gemini, OpenRouter e outros na nuvem; ou qualquer endpoint compatível com a OpenAI), teste a conexão e escolha o modelo. A chave fica no cofre de senhas do sistema; sem um cofre, vale até fechar o app. O app não usa o `.env`, que é só dos comandos do terminal.
 
 Requer o [Rust](https://rustup.rs) estável atualizado (`rustup update`). A primeira compilação leva alguns minutos.
 
@@ -102,7 +102,7 @@ O briefing inclui todas as contribuições. Se ele não couber no modelo, use `-
 
 ## Privacidade
 
-O texto das discussões é enviado ao provedor de IA escolhido. O nome de quem escreveu não é incluído, mas nomes citados dentro dos textos são. Para não enviar nada para fora, use um modelo local (`ollama/…` ou `lmstudio/…`).
+O texto das discussões é enviado ao provedor de IA escolhido. O nome de quem escreveu não é incluído, mas nomes citados dentro dos textos são. Para não enviar nada para fora, use um modelo local (Ollama ou LM Studio, por exemplo).
 
 ## Desenvolver
 
@@ -115,9 +115,11 @@ cd app && cargo test && cargo clippy --all-targets && cargo fmt --check
 | --- | --- |
 | `src/strateegia.ts` | login e leitura do projeto |
 | `src/login.ts` | pede o token à janela de login do app |
-| `app/src/ui.rs` | telas do app |
+| `app/src/ui/` | telas do app, um componente por arquivo; `workspace.rs` liga todas |
 | `app/src/engine.rs` | roda o CLI com `--json` e lê os eventos |
-| `app/src/settings.rs` | preferências salvas (pasta de saída) |
+| `app/src/settings.rs` | preferências salvas (pasta de saída, provedor e modelo) |
+| `app/src/keys.rs` | chaves de API no cofre do sistema |
+| `app/src/providers.rs`, `src/providers.ts` | provedores de IA, na tela e no motor |
 | `scripts/prepare-engine.mjs` | monta o motor que vai no instalador |
 | `brand/` | logo, cores e uso da marca |
 | `app/src/login.rs` | janela de login (WebView do sistema) |

@@ -6,12 +6,14 @@ import { buildBriefing, hasContent } from './briefing.ts'
 import { slugify, writeBriefing } from './deliverables.ts'
 import { findApiKey, generate, resolveProvider } from './generate.ts'
 import { signInWithApp, signOut } from './login.ts'
+import { isProviderId, listModels, PROVIDER_IDS } from './providers.ts'
 import { createGet, getProject, listProjects, readProject, SessionExpiredError, signIn } from './strateegia.ts'
 
 const HELP = `Uso:
   pnpm start list                      lista os seus projetos no Strateegia
   pnpm start maps <id do projeto>      lista os mapas do projeto
   pnpm start convert <id do projeto>   gera os entregáveis do projeto
+  pnpm start models <provedor>         lista os modelos do provedor de IA
   pnpm start logout                    apaga a sessão salva do Strateegia
 
 Opções do convert:
@@ -26,6 +28,10 @@ Opções do convert:
   --fresh             descarta o que já foi gerado na pasta e recomeça
 
   --json              um evento JSON por linha (usado pelo app)
+
+Provedores de IA:
+  ${PROVIDER_IDS.slice(0, 9).join(', ')},
+  ${PROVIDER_IDS.slice(9).join(', ')}
 
 O login do Strateegia abre numa janela do app (pnpm app:build) e a sessão fica salva.
 As outras credenciais vêm do ambiente ou do arquivo .env (ver .env.example).`
@@ -81,6 +87,14 @@ async function main() {
   if (command === 'logout') {
     await signOut()
     return console.log('Sessão do Strateegia apagada.')
+  }
+  // O segundo argumento do `models` é o provedor.
+  if (command === 'models' && projectId && !extra.length) {
+    if (!isProviderId(projectId))
+      throw new Error(`Provedor desconhecido: "${projectId}". Use ${PROVIDER_IDS.join(', ')}.`)
+    const apiKey = findApiKey(projectId, process.env)
+    const models = await listModels(projectId, { apiKey, baseURL: process.env.AI_BASE_URL })
+    return emit({ type: 'models', models }, models.map((m) => m.id).join('\n'))
   }
   if (command === 'list') {
     const projects = await listProjects(await connect())
