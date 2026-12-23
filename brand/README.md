@@ -4,6 +4,8 @@
 
 **Assinatura:** Das discussões às entregas.
 
+**Acrônimo:** **F**alas **O**rganizadas de A a **Z**. As falas são os debates; de A a Z é o caminho da primeira discussão ao último épico. Use para explicar o nome, não no lugar da assinatura.
+
 ## Símbolo
 
 Um **F** feito de dois afluentes que descem até o mesmo leito. Ao lado, o losango é a entrega.
@@ -32,7 +34,7 @@ Deixe em volta um espaço de pelo menos um quarto da altura. Não gire, não tro
 
 ## Nome e voz
 
-Escreva **Foz**, nunca FOZ. A voz é direta e em português: diz o que vai acontecer, sem termos técnicos nem promessas da IA.
+Escreva **Foz**, nunca FOZ nem F.O.Z, a não ser ao explicar o acrônimo. A voz é direta e em português: diz o que vai acontecer, sem termos técnicos nem promessas da IA.
 
 O Foz lê projetos do Strateegia, mas é um produto à parte: cite o Strateegia pelo nome e não use o logo dele como parte da marca.
 
