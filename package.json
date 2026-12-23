@@ -1,10 +1,10 @@
 {
-  "name": "@tklsn/strateegia-deliverables",
+  "name": "@tklsn/foz",
   "version": "0.1.0",
   "private": true,
   "description": "Converte um projeto do Strateegia em entregáveis usando o motor do Sofia e do D.E.C.K.",
   "bin": {
-    "strateegia-deliverables": "./src/cli.ts"
+    "foz": "./src/cli.ts"
   },
   "type": "module",
   "scripts": {
