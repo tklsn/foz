@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env src/cli.ts",
     "app": "cargo run --release --manifest-path app/Cargo.toml",
     "app:package": "node scripts/prepare-engine.mjs && cargo build --release --manifest-path app/Cargo.toml && cd app && cargo packager --release",
+    "app:appimage": "scripts/appimage.sh",
     "app:build": "cargo build --release --manifest-path app/Cargo.toml",
     "test": "vitest run",
     "typecheck": "tsc",

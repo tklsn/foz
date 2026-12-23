@@ -58,15 +58,17 @@ O app instalado leva junto o motor e o Node: quem usa não precisa do Node, do R
 | Windows (x64) | `.exe`, instala só para o usuário |
 | macOS (Apple Silicon) | `.dmg` |
 | Ubuntu 24.04+ e Debian 13+ (x64) | `.deb` |
+| Outras distribuições Linux (x64) | `.AppImage`, com WebKitGTK 4.1 e glibc 2.39 ou mais nova no sistema |
 
 Para gerar o instalador do sistema em que você está, use o Node oficial de [nodejs.org](https://nodejs.org), que é copiado para dentro do app:
 
 ```bash
 cargo install cargo-packager --locked
 pnpm app:package                       # em app/dist/instaladores/
+pnpm app:appimage                      # no Linux, depois do .deb
 ```
 
-O workflow *Instaladores* gera os três. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release.
+O workflow *Instaladores* gera todos. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release.
 
 Os instaladores não são assinados com certificado. No macOS, se a abertura for bloqueada, libere em *Ajustes do Sistema → Privacidade e Segurança*. No Windows, o SmartScreen pede para confirmar em *Mais informações → Executar assim mesmo*.
 
