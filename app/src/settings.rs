@@ -12,6 +12,8 @@ use crate::providers::{self, Provider};
 pub struct Settings {
     /// Onde a pasta de cada projeto é criada.
     pub output: Option<PathBuf>,
+    /// Endereço da SofIA; `SOFIA_URL`, no ambiente, vale mais. Ainda sem tela: edite o arquivo.
+    pub sofia: Option<String>,
     /// Id do provedor usado para gerar.
     pub provider: Option<String>,
     pub providers: BTreeMap<String, ProviderSettings>,
@@ -73,6 +75,11 @@ impl Settings {
             || self.providers.get(provider.id).is_some_and(|saved| saved.key_hint.is_some())
     }
 
+    pub fn sofia_url(&self) -> Option<String> {
+        let env = std::env::var("SOFIA_URL").ok().filter(|url| !url.trim().is_empty());
+        web_url(env.as_deref().or(self.sofia.as_deref())?)
+    }
+
     /// `None` enquanto falta escolher o provedor, o modelo ou a chave.
     pub fn active(&self) -> Option<Active> {
         let provider = providers::find(self.provider.as_deref()?)?;
@@ -81,6 +88,13 @@ impl Settings {
         let ready = !saved.model.is_empty() && !url.is_empty() && (!provider.needs_key() || self.has_key(provider));
         ready.then(|| Active { provider, url, model: saved.model.clone() })
     }
+}
+
+/// Só http e https, sem a barra do fim.
+fn web_url(value: &str) -> Option<String> {
+    let url = value.trim().trim_end_matches('/');
+    let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    (!host.is_empty()).then(|| url.to_string())
 }
 
 #[cfg(test)]
@@ -104,6 +118,15 @@ mod tests {
         assert!(openai.active().is_none());
         openai.session_keys.insert("openai".into(), "k".into());
         assert!(openai.active().is_some());
+    }
+
+    #[test]
+    fn accepts_only_web_addresses() {
+        assert_eq!(web_url(" https://a.b/ ").unwrap(), "https://a.b");
+        assert_eq!(web_url("http://localhost:3000").unwrap(), "http://localhost:3000");
+        for url in ["", "https://", "file:///x", "a.b"] {
+            assert_eq!(web_url(url), None, "{url}");
+        }
     }
 
     #[test]

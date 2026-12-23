@@ -2,7 +2,6 @@
 
 mod ai;
 mod destination;
-mod finished;
 mod maps;
 mod progress;
 mod selection;
@@ -20,6 +19,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, EventEmitter, SharedString, Window, px};
 
 use super::activity::Activity;
+use super::finished::finished;
 use super::widgets::{muted, progress_row, title};
 use crate::engine::{Event, Project, Step};
 use crate::settings::Settings;
@@ -27,10 +27,14 @@ use progress::LineKind;
 use selection::{Selection, convert_args};
 
 pub enum ProjectEvent {
-    Convert { briefing_only: bool },
+    Convert {
+        briefing_only: bool,
+    },
     Cancel,
     ChooseOutput,
     ChooseAi,
+    /// Abre no D.E.C.K o projeto desta pasta.
+    OpenInDeck(PathBuf),
 }
 
 pub struct ProjectView {
@@ -152,7 +156,14 @@ impl Render for ProjectView {
                 }
             })
             .children(error.map(|error| Alert::error("error", error)))
-            .children(self.output.clone().filter(|_| !busy).map(|dir| self.finished(dir, cx)))
+            .children(self.output.clone().filter(|_| !busy).map(|dir| {
+                let sofia = self.settings.read(cx).sofia_url();
+                let on_deck = {
+                    let dir = dir.clone();
+                    cx.listener(move |_, _, _, cx| cx.emit(ProjectEvent::OpenInDeck(dir.clone())))
+                };
+                finished(dir, sofia, on_deck, cx)
+            }))
             .when(!self.steps.is_empty(), |this| this.child(self.steps(busy, cx)))
             .when(!self.log.is_empty(), |this| this.child(self.log(cx)))
             .when(self.steps.is_empty() && self.log.is_empty() && self.selection.maps.is_some(), |this| {

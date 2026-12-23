@@ -1,3 +1,5 @@
 # O binário do esbuild vem como dependência opcional; o script de instalação dele não é necessário.
 allowBuilds:
   esbuild: false
+minimumReleaseAgeExclude:
+  - '@tklsn/*' # pacotes internos: não esperar a idade mínima de release

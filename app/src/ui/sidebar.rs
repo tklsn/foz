@@ -21,6 +21,7 @@ use crate::engine::Project;
 pub enum SidebarEvent {
     Open(Project),
     Reload,
+    Import,
     OpenProviders,
     SignOut,
 }
@@ -168,6 +169,16 @@ impl Render for Sidebar {
                     .p_2()
                     .border_t_1()
                     .border_color(cx.theme().sidebar_border)
+                    .child(
+                        Button::new("import")
+                            .ghost()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label("Importar arquivo")
+                            .tooltip("Abre um projeto exportado do D.E.C.K ou da SofIA")
+                            .disabled(busy)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Import))),
+                    )
                     .child(
                         Button::new("providers")
                             .ghost()

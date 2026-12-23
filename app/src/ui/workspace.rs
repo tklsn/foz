@@ -1,6 +1,7 @@
 //! Orquestração: sessão, comandos do motor e qual tela aparece.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gpui_kit::component::{
     ActiveTheme as _, TITLE_BAR_HEIGHT, TitleBar, alert::Alert, h_flex, scroll::ScrollableElement as _, v_flex,
@@ -12,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::activity::Activity;
+use super::finished::{deck_url, finished};
 use super::project::{ProjectEvent, ProjectView};
 use super::providers::{Close, ProvidersPage};
 use super::sidebar::{Sidebar, SidebarEvent};
@@ -31,6 +33,8 @@ pub struct Workspace {
     project: Option<Entity<ProjectView>>,
     /// Aberta, fica no lugar do projeto, que continua como estava.
     providers: Option<Entity<ProvidersPage>>,
+    /// A pasta do último arquivo importado, enquanto nenhum projeto é aberto.
+    imported: Option<PathBuf>,
 }
 
 impl Workspace {
@@ -40,6 +44,7 @@ impl Workspace {
         cx.subscribe_in(&sidebar, window, |this, _, event: &SidebarEvent, window, cx| match event {
             SidebarEvent::Open(project) => this.open_project(project.clone(), window, cx),
             SidebarEvent::Reload => this.reload(cx),
+            SidebarEvent::Import => this.import(cx),
             SidebarEvent::OpenProviders => this.open_providers(window, cx),
             SidebarEvent::SignOut => this.sign_out(cx),
         })
@@ -52,6 +57,7 @@ impl Workspace {
             sidebar,
             project: None,
             providers: None,
+            imported: None,
         }
     }
 
@@ -69,6 +75,7 @@ impl Workspace {
 
     fn set_project(&mut self, project: Option<Entity<ProjectView>>, cx: &mut Context<Self>) {
         self.project = project;
+        self.imported = None;
         self.mark_open(cx);
     }
 
@@ -142,6 +149,7 @@ impl Workspace {
             ProjectEvent::Cancel => this.cancel(cx),
             ProjectEvent::ChooseOutput => this.choose_output(None, cx),
             ProjectEvent::ChooseAi => this.open_providers(window, cx),
+            ProjectEvent::OpenInDeck(dir) => this.open_in_deck(dir, cx),
         })
         .detach();
         self.set_project(Some(view), cx);
@@ -193,6 +201,7 @@ impl Workspace {
         if let Some(project) = &self.project {
             project.update(cx, |project, cx| project.output_changed(cx));
         }
+        self.imported = None;
         let error = saved.err().map(|error| format!("A pasta não será lembrada: {error}").into());
         self.activity.update(cx, |activity, cx| activity.set_error(error, cx));
     }
@@ -206,6 +215,57 @@ impl Workspace {
         let ai = self.settings.read(cx).active().filter(|_| !briefing_only);
         self.start_with(ai, label, args, true, cx);
         self.activity.update(cx, |activity, cx| activity.mark_generating(cx));
+    }
+
+    /// Grava os entregáveis de um projeto exportado por outro app da família. Não usa a IA.
+    fn import(&mut self, cx: &mut Context<Self>) {
+        let Some(base) = self.settings.read(cx).output.clone() else {
+            // Sem a pasta de saída, primeiro ela; o botão continua ali para o arquivo.
+            return self.choose_output(None, cx);
+        };
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Importar".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = answer.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(Ok(Some(paths))) if !this.activity.read(cx).busy() => {
+                    let Some(file) = paths.into_iter().next() else { return };
+                    this.providers = None;
+                    this.set_project(None, cx);
+                    this.start("Importando o projeto…", import_args(&file, &base), true, cx);
+                }
+                Ok(Err(error)) => this.set_error(format!("Não foi possível escolher o arquivo: {error}"), cx),
+                // Fechou sem escolher.
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
+    fn open_in_deck(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        self.activity.update(cx, |activity, cx| activity.set_error(None, cx));
+        let url = deck_url(dir);
+        // Pelo `open`, e não pelo `cx.open_url`, que não avisa quando nenhum app aceita o endereço.
+        let opened = cx
+            .background_executor()
+            .spawn(async move { open::that_detached_with_timeout(url, Duration::from_secs(5)) });
+        cx.spawn(async move |this, cx| {
+            if opened.await.is_err() {
+                let _ = this.update(cx, |this, cx| {
+                    this.set_error(
+                        "Não foi possível abrir o D.E.C.K. Confira se ele está instalado e atualizado, ou use \
+                         “Importar projeto” nele com o arquivo projeto.deck.json da pasta."
+                            .into(),
+                        cx,
+                    )
+                });
+            }
+        })
+        .detach();
     }
 
     fn start(&mut self, label: &'static str, args: Vec<String>, interactive: bool, cx: &mut Context<Self>) {
@@ -276,6 +336,9 @@ impl Workspace {
             self.sidebar.update(cx, |sidebar, cx| sidebar.set_projects(Some(projects), cx));
         } else if let Some(project) = &self.project {
             project.update(cx, |project, cx| project.apply(event, cx));
+        } else if let Event::Done { dir } = event {
+            self.imported = Some(dir);
+            cx.notify();
         }
     }
 
@@ -293,6 +356,7 @@ impl Workspace {
     fn no_project(&self, cx: &mut Context<Self>) -> Div {
         let activity = self.activity.read(cx);
         let (label, error) = (activity.label(), activity.error());
+        let imported = self.imported.clone().filter(|_| !activity.busy());
         v_flex()
             .size_full()
             .items_center()
@@ -301,7 +365,19 @@ impl Workspace {
             .child(muted("Escolha um projeto na lista ao lado.", cx))
             .children(label.map(|label| progress_row(label, cx.listener(|this, _, _, cx| this.cancel(cx)))))
             .children(error.map(|error| div().max_w(px(480.)).child(Alert::error("error", error))))
+            .children(imported.map(|dir| {
+                let sofia = self.settings.read(cx).sofia_url();
+                let on_deck = {
+                    let dir = dir.clone();
+                    cx.listener(move |this, _, _, cx| this.open_in_deck(&dir, cx))
+                };
+                div().w(px(480.)).child(finished(dir, sofia, on_deck, cx))
+            }))
     }
+}
+
+fn import_args(file: &Path, base: &Path) -> Vec<String> {
+    ["import".into(), file.display().to_string(), "--base".into(), base.display().to_string()].into()
 }
 
 impl Render for Workspace {

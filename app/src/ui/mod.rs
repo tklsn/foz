@@ -1,6 +1,7 @@
 //! Janela principal: entrar → escolher o projeto → gerar os entregáveis.
 
 mod activity;
+mod finished;
 mod project;
 mod providers;
 mod sidebar;

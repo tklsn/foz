@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { buildBriefing, hasContent } from './briefing.ts'
-import { slugify, writeBriefing } from './deliverables.ts'
+import { importFile, slugify, writeBriefing } from './deliverables.ts'
 import { findApiKey, generate, resolveProvider } from './generate.ts'
 import { signInWithApp, signOut } from './login.ts'
 import { isProviderId, listModels, PROVIDER_IDS } from './providers.ts'
@@ -13,6 +13,7 @@ const HELP = `Uso:
   pnpm start list                      lista os seus projetos no Strateegia
   pnpm start maps <id do projeto>      lista os mapas do projeto
   pnpm start convert <id do projeto>   gera os entregáveis do projeto
+  pnpm start import <arquivo>          grava os entregáveis de um projeto do D.E.C.K, da SofIA ou do Castor
   pnpm start models <provedor>         lista os modelos do provedor de IA
   pnpm start logout                    apaga a sessão salva do Strateegia
 
@@ -104,6 +105,14 @@ async function main() {
     const { title, maps } = await getProject(await connect(), projectId)
     const items = maps.map((m) => ({ id: m.id, title: m.title }))
     return emit({ type: 'maps', title, maps: items }, items.map((m) => `${m.id}  ${m.title}`).join('\n'))
+  }
+  if (command === 'import' && projectId && !extra.length) {
+    const { dir, files } = importFile(
+      projectId,
+      (title) => values.out ?? join(values.base, slugify(title) || 'projeto'),
+      values.fresh,
+    )
+    return emit({ type: 'done', dir: resolve(dir) }, `${files.length} arquivos em ${dir}`)
   }
   if (command !== 'convert' || !projectId || extra.length) throw new Error(`Comando inválido.\n\n${HELP}`)
 
