@@ -94,6 +94,13 @@ jobs:
         with:
           path: instaladores
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" instaladores/* --repo "$GITHUB_REPOSITORY" --title "Foz ${GITHUB_REF_NAME#v}" --generate-notes
+      # O release já existe quando a tag foi criada pela página de releases do GitHub.
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" instaladores/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" instaladores/* --title "Foz ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

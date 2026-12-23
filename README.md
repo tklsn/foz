@@ -68,7 +68,7 @@ pnpm app:package                       # em app/dist/instaladores/
 pnpm app:appimage                      # no Linux, depois do .deb
 ```
 
-O workflow *Instaladores* gera todos. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release.
+O workflow *Instaladores* gera todos. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release. Criar o release pela página do GitHub dá no mesmo: os instaladores são anexados a ele quando ficam prontos.
 
 Os instaladores não são assinados com certificado. No macOS, se a abertura for bloqueada, libere em *Ajustes do Sistema → Privacidade e Segurança*. No Windows, o SmartScreen pede para confirmar em *Mais informações → Executar assim mesmo*.
 
