@@ -3,12 +3,14 @@ import {
   artifactToMarkdown,
   exportProject,
   ExportV1Schema,
+  importProject,
+  type DecisionSupport,
   type DocumentKind,
   type Epic,
   type ExportV1,
   type PipelineState,
 } from '@tklsn/generation-core'
-import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const STATE_FILE = 'projeto.deck.json'
@@ -82,6 +84,33 @@ function epicMarkdown(epic: Epic): string {
   return `${lines.join('\n')}\n`
 }
 
+const STATE_LABELS = {
+  SUGGESTED: 'sugerida pela IA',
+  OPEN: 'em aberto',
+  VALIDATED: 'validada',
+  INVALIDATED: 'invalidada',
+}
+const LEVELS = ['', 'baixa', 'média', 'alta']
+
+function decisionsMarkdown({ decisions, assumptions, risks }: DecisionSupport): string {
+  const lines = ['# Decisões, premissas e riscos']
+  if (decisions.length) lines.push('', '## Decisões')
+  for (const d of decisions) {
+    lines.push('', `### ${d.question}`, '')
+    if (d.state === 'OPEN') lines.push('**Em aberto**', '')
+    lines.push(...d.options.map((o) => `- ${o.label}${o.id === d.chosenOptionId ? ' (**escolhida**)' : ''}`))
+    if (d.justification) lines.push('', d.justification)
+  }
+  if (assumptions.length) lines.push('', '## Premissas', '')
+  for (const a of assumptions) lines.push(`- ${a.text} (${STATE_LABELS[a.state]}${a.reason ? `: ${a.reason}` : ''})`)
+  if (risks.length) lines.push('', '## Riscos', '')
+  for (const r of risks)
+    lines.push(
+      `- ${r.text} (probabilidade ${LEVELS[r.probability]}, impacto ${LEVELS[r.impact]})${r.plan ? `: ${r.plan}` : ''}`,
+    )
+  return `${lines.join('\n')}\n`
+}
+
 export function writeBriefing(dir: string, text: string) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, '00-briefing.md'), `${text}\n`)
@@ -89,7 +118,9 @@ export function writeBriefing(dir: string, text: string) {
 
 /** Grava o que já foi gerado e um índice. Devolve os caminhos relativos a `dir`. */
 export function writeDeliverables(dir: string, state: PipelineState): string[] {
-  const files: [string, string][] = [['00-briefing.md', 'Briefing (discussões do Strateegia)']]
+  const files: [string, string][] = [
+    ['00-briefing.md', state.source ? 'Briefing' : 'Briefing (discussões do Strateegia)'],
+  ]
   mkdirSync(join(dir, 'epicos'), { recursive: true })
 
   for (const [kind, file, title] of DOCUMENTS) {
@@ -112,7 +143,31 @@ export function writeDeliverables(dir: string, state: PipelineState): string[] {
     files.push([file, `Épico: ${epic.name}`])
   }
 
+  const { support } = state
+  if (support && (support.decisions.length || support.assumptions.length || support.risks.length)) {
+    writeFileSync(join(dir, 'decisoes.md'), decisionsMarkdown(support))
+    files.push(['decisoes.md', 'Decisões, premissas e riscos'])
+  } else rmSync(join(dir, 'decisoes.md'), { force: true })
+
   const index = [`# ${state.title}`, '', ...files.map(([file, title]) => `- [${title}](${file})`)]
   writeFileSync(join(dir, 'README.md'), `${index.join('\n')}\n`)
   return ['README.md', ...files.map(([file]) => file), STATE_FILE]
+}
+
+/**
+ * Grava os entregáveis de um projeto exportado pelo D.E.C.K, pela SofIA ou pelo Castor, sem IA.
+ * O arquivo original fica na pasta como veio. Uma pasta que já tem projeto só é trocada com `fresh`.
+ */
+export function importFile(file: string, dirFor: (title: string) => string, fresh = false) {
+  const text = readFileSync(file, 'utf8')
+  const state = importProject(text, { preserveIds: true })
+  const dir = dirFor(state.title)
+  if (!fresh && existsSync(join(dir, STATE_FILE)))
+    throw new Error(
+      `Já existe um projeto em ${dir}. Renomeie ou mova essa pasta e tente de novo (no terminal: --fresh substitui, --out usa outra pasta).`,
+    )
+  writeBriefing(dir, state.prompt)
+  const files = writeDeliverables(dir, state)
+  writeFileSync(join(dir, STATE_FILE), text)
+  return { dir, files }
 }

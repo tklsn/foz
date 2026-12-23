@@ -8,3 +8,6 @@ AI_API_KEY=
 
 # Opcional: outra URL compatível com a API da OpenAI
 AI_BASE_URL=
+
+# Opcional: endereço da SofIA (http ou https). Mostra o botão “Abrir na SofIA” no app.
+# SOFIA_URL=

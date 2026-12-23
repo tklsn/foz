@@ -1,11 +1,11 @@
-import { importProject, MockProvider } from '@tklsn/generation-core'
+import { createState, exportProject, importProject, MockProvider } from '@tklsn/generation-core'
 import { importProject as importInDeck } from 'deck-generation-core'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildBriefing, hasContent } from '../src/briefing.ts'
-import { STATE_FILE } from '../src/deliverables.ts'
+import { importFile, STATE_FILE } from '../src/deliverables.ts'
 import { findApiKey, generate, resolveProvider, type Step } from '../src/generate.ts'
 import { signInWithApp } from '../src/login.ts'
 import {
@@ -309,5 +309,56 @@ describe('geração', () => {
     expect(() => resolveProvider('openai/x')).toThrow('AI_API_KEY')
     for (const bad of ['', 'gpt', 'toString/x', 'openai/'])
       expect(() => resolveProvider(bad, 'k')).toThrow('Modelo inválido')
+  })
+})
+
+describe('importar um projeto de outro app', () => {
+  it('grava os entregáveis e as decisões, sem mexer no arquivo nem sobrescrever outro projeto', () => {
+    const base = mkdtempSync(join(tmpdir(), 'foz-'))
+    try {
+      const state = createState({ title: 'Loja', prompt: 'Uma loja' })
+      state.epics = [
+        {
+          id: 'e',
+          name: 'Vendas',
+          description: 'd',
+          features: [],
+          status: {},
+          userStories: [{ id: 's', title: 'Comprar', description: 'd', priority: 'must' }],
+        },
+      ]
+      state.support = {
+        decisions: [
+          {
+            id: 'd',
+            question: 'Qual banco?',
+            state: 'DECIDED',
+            chosenOptionId: 'o',
+            justification: 'conhecido',
+            options: [{ id: 'o', label: 'Postgres', origin: 'USER', inMatrix: true }],
+            criteria: [],
+            scores: [],
+          },
+        ],
+        assumptions: [],
+        risks: [],
+      }
+      const text = JSON.stringify(exportProject(state, 'sofia'))
+      const file = join(base, 'loja.json')
+      writeFileSync(file, text)
+      const dirFor = (title: string) => join(base, title)
+
+      const { dir } = importFile(file, dirFor)
+      const read = (name: string) => readFileSync(join(dir, name), 'utf8')
+      expect(read('00-briefing.md')).toBe('Uma loja\n')
+      expect(read('epicos/01-vendas.md')).toContain('### Comprar')
+      expect(read('decisoes.md')).toContain('- Postgres (**escolhida**)')
+      expect(read('README.md')).toContain('(decisoes.md)')
+      expect(read(STATE_FILE)).toBe(text)
+      expect(() => importFile(file, dirFor)).toThrow(/Já existe/)
+      expect(importFile(file, dirFor, true).dir).toBe(dir)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
   })
 })
