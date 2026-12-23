@@ -1,7 +1,5 @@
 //! Conversa com o motor em Node (`src/cli.ts --json`) e com o processo de login.
 
-use std::ffi::OsString;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -11,7 +9,8 @@ use smol::io::{AsyncBufReadExt, BufReader};
 use smol::process::Command;
 use smol::stream::StreamExt;
 
-use crate::{login, settings};
+use crate::login;
+use crate::settings::Active;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Project {
@@ -24,6 +23,12 @@ pub struct Project {
 pub struct Map {
     pub id: String,
     pub title: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -46,6 +51,7 @@ pub struct Step {
 pub enum Event {
     Projects { projects: Vec<Project> },
     Maps { maps: Vec<Map> },
+    Models { models: Vec<Model> },
     Steps { steps: Vec<Step> },
     Log { message: String },
     Warning { message: String },
@@ -68,11 +74,16 @@ pub enum Session {
 pub struct Engine {
     node: PathBuf,
     script: PathBuf,
-    /// Modelo e chave da IA.
-    config: PathBuf,
 }
 
-const CONFIG_TEMPLATE: &str = include_str!("../assets/configuracao.txt");
+/// O que o motor recebe pelo ambiente, e não por argumentos, que outros processos podem ler.
+#[derive(Default)]
+pub struct Access {
+    pub token: Option<String>,
+    pub ai: Option<Active>,
+    pub key: Option<String>,
+}
+
 const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
 /// O motor que vai no instalador, conforme onde cada sistema guarda os recursos do app.
@@ -95,55 +106,34 @@ impl Engine {
         let home = std::env::var_os("STRATEEGIA_HOME").map(PathBuf::from);
         let bundled = std::env::current_exe().ok().and_then(|exe| installed(&exe)).filter(|_| home.is_none());
         let node = std::env::var_os("STRATEEGIA_NODE").map(PathBuf::from);
-        match (bundled, settings::dir()) {
-            (Some(engine), Some(config)) => Self {
-                node: node.unwrap_or_else(|| engine.join(NODE)),
-                script: engine.join("foz.mjs"),
-                config: config.join("configuracao.txt"),
-            },
-            _ => {
+        match bundled {
+            Some(engine) => Self { node: node.unwrap_or_else(|| engine.join(NODE)), script: engine.join("foz.mjs") },
+            None => {
                 let root = home.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
                 let root = root.canonicalize().unwrap_or(root);
-                Self {
-                    node: node.unwrap_or_else(|| "node".into()),
-                    script: root.join("src").join("cli.ts"),
-                    config: root.join(".env"),
-                }
+                Self { node: node.unwrap_or_else(|| "node".into()), script: root.join("src").join("cli.ts") }
             }
         }
-    }
-
-    /// O arquivo de configuração da IA, criado na primeira vez.
-    pub fn config(&self) -> Result<&Path> {
-        if !self.config.exists() {
-            if let Some(dir) = self.config.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            // Guarda uma chave: só o dono pode ler.
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            options.open(&self.config)?.write_all(CONFIG_TEMPLATE.as_bytes())?;
-        }
-        Ok(&self.config)
     }
 
     /// Roda um comando do CLI. Largar o future encerra o processo.
-    pub async fn run(&self, args: &[String], token: &str, mut on_event: impl FnMut(Event)) -> Result<Outcome> {
-        let mut env_file = OsString::from("--env-file-if-exists=");
-        env_file.push(&self.config);
+    pub async fn run(&self, args: &[String], access: &Access, mut on_event: impl FnMut(Event)) -> Result<Outcome> {
         let mut command = Command::new(&self.node);
         // Sem isto, o Node abre uma janela de console.
         #[cfg(windows)]
         smol::process::windows::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = command
-            .arg(env_file)
             .arg(&self.script)
             .arg("--json")
             .args(args)
-            // Pelo ambiente, e não por argumento, que outros processos podem ler.
-            .env("STRATEEGIA_TOKEN", token)
+            .env("STRATEEGIA_TOKEN", access.token.as_deref().unwrap_or_default())
+            // Sempre definidas: o que estiver no shell de quem abriu o app não vale aqui.
+            .env(
+                "AI_MODEL",
+                access.ai.as_ref().map(|ai| format!("{}/{}", ai.provider.id, ai.model)).unwrap_or_default(),
+            )
+            .env("AI_BASE_URL", access.ai.as_ref().map(|ai| ai.url.as_str()).unwrap_or_default())
+            .env("AI_API_KEY", access.key.as_deref().unwrap_or_default())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -167,6 +157,20 @@ impl Engine {
             None if status.success() => Ok(Outcome::Finished),
             None => bail!("O motor parou sem explicar o motivo ({status})."),
         }
+    }
+
+    /// Os modelos que o provedor oferece. Serve também para testar a conexão.
+    pub async fn models(&self, ai: Active, key: Option<String>) -> Result<Vec<Model>> {
+        let args = ["models".to_string(), ai.provider.id.to_string()];
+        let mut found = Vec::new();
+        let access = Access { ai: Some(ai), key, ..Default::default() };
+        self.run(&args, &access, |event| {
+            if let Event::Models { models } = event {
+                found = models;
+            }
+        })
+        .await?;
+        Ok(found)
     }
 
     /// Token da sessão salva; com `interactive`, abre a janela de login se não houver uma.
@@ -227,21 +231,34 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    #[test]
-    fn creates_the_config_once() {
-        let dir = std::env::temp_dir().join(format!("foz-config-{}", std::process::id()));
-        let engine = Engine { node: "node".into(), script: "".into(), config: dir.join("configuracao.txt") };
-        std::fs::write(engine.config().unwrap(), "minha").unwrap();
-        assert_eq!(std::fs::read_to_string(engine.config().unwrap()).unwrap(), "minha");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
     /// Usa o CLI de verdade; a validação dos argumentos acontece antes de qualquer acesso à rede.
     #[test]
     fn reports_the_error_of_the_cli() {
         let engine = Engine::from_env();
         let args = ["convert", "p", "--max-chars", "x"].map(String::from);
-        let error = smol::block_on(engine.run(&args, "t", |_| {})).err().unwrap();
+        let error = smol::block_on(engine.run(&args, &Access::default(), |_| {})).err().unwrap();
         assert!(error.to_string().contains("--max-chars"), "{error}");
+    }
+
+    #[test]
+    fn lists_the_models_of_a_provider() {
+        use std::io::{Read as _, Write as _};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/", server.local_addr().unwrap());
+        let request = std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut request = [0; 2048];
+            let length = stream.read(&mut request).unwrap();
+            let body = r#"{"data":[{"id":"m"}]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                .unwrap();
+            String::from_utf8_lossy(&request[..length]).to_lowercase()
+        });
+        let ai = Active { provider: crate::providers::find("custom").unwrap(), url, model: String::new() };
+        let models = smol::block_on(Engine::from_env().models(ai, Some("k-123".into()))).unwrap();
+        assert_eq!(models, [Model { id: "m".into(), name: "m".into() }]);
+        let request = request.join().unwrap();
+        assert!(request.starts_with("get /v1/models "), "{request}");
+        assert!(request.contains("authorization: bearer k-123"), "{request}");
     }
 }
