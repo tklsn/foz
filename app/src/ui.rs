@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -31,6 +32,9 @@ actions!(foz, [Quit]);
 
 /// O mesmo identificador dos instaladores: liga a janela ao ícone do app no Linux.
 const APP_ID: &str = "foz";
+
+/// O projeto completo, gravado pelo motor (`STATE_FILE` em src/deliverables.ts).
+const STATE_FILE: &str = "projeto.deck.json";
 
 static ICON: LazyLock<Arc<Image>> =
     LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../assets/icon.svg").to_vec())));
@@ -241,6 +245,38 @@ impl Workspace {
         .detach();
     }
 
+    /// Grava os entregáveis de um projeto exportado por outro app da família. Não usa a IA.
+    fn import(&mut self, cx: &mut Context<Self>) {
+        let Some(base) = self.settings.output.clone() else {
+            // Sem a pasta de saída, primeiro ela; o botão continua ali para o arquivo.
+            return self.choose_output(None, cx);
+        };
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Importar".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(Ok(Some(paths))) if !this.busy() => {
+                        let Some(file) = paths.into_iter().next() else { return };
+                        this.selection = None;
+                        this.clear_results();
+                        this.start("Importando o projeto…", import_args(&file, &base), true, cx);
+                    }
+                    Ok(Err(error)) => this.error = Some(format!("Não foi possível escolher o arquivo: {error}").into()),
+                    // Fechou sem escolher.
+                    _ => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn set_output(&mut self, dir: PathBuf) {
         self.settings.output = Some(dir);
         self.output = None;
@@ -435,6 +471,16 @@ impl Workspace {
                     .border_t_1()
                     .border_color(cx.theme().sidebar_border)
                     .child(
+                        Button::new("import")
+                            .ghost()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label("Importar arquivo")
+                            .tooltip("Abre um projeto exportado do D.E.C.K, da SofIA ou do Castor")
+                            .disabled(self.busy())
+                            .on_click(cx.listener(|this, _, _, cx| this.import(cx))),
+                    )
+                    .child(
                         Button::new("configure")
                             .ghost()
                             .small()
@@ -622,29 +668,86 @@ impl Workspace {
     }
 
     fn finished(&self, dir: PathBuf, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
+        // Só o briefing não gera o arquivo do projeto.
+        let state = Some(dir.join(STATE_FILE)).filter(|file| file.is_file());
+        let sofia = self.engine.sofia_url().map(|url| (url, dir.clone()));
+        v_flex()
             .gap_3()
             .p_3()
             .rounded_md()
             .border_1()
             .border_color(cx.theme().success)
-            .child(Icon::new(IconName::CircleCheck).text_color(cx.theme().success))
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Pronto"))
+                h_flex()
+                    .gap_3()
+                    .child(Icon::new(IconName::CircleCheck).text_color(cx.theme().success))
                     .child(
-                        div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(display_path(&dir)),
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Pronto"))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(display_path(&dir)),
+                            ),
+                    )
+                    .child(
+                        Button::new("open-output")
+                            .outline()
+                            .small()
+                            .label("Abrir pasta")
+                            .on_click(move |_, _, cx| cx.open_with_system(&dir)),
                     ),
             )
-            .child(
-                Button::new("open-output")
-                    .outline()
-                    .small()
-                    .label("Abrir pasta")
-                    .on_click(move |_, _, cx| cx.open_with_system(&dir)),
-            )
+            .children(state.map(|file| {
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("open-deck")
+                            .outline()
+                            .small()
+                            .label("Abrir no D.E.C.K")
+                            .tooltip("Precisa do D.E.C.K instalado, em uma versão que aceite abrir este arquivo")
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_in_deck(&file, cx))),
+                    )
+                    .children(sofia.map(|(url, dir)| {
+                        Button::new("open-sofia")
+                            .outline()
+                            .small()
+                            .label("Abrir na SofIA")
+                            .tooltip("Abre a SofIA e a pasta: em “Importar projeto”, escolha o projeto.deck.json")
+                            .on_click(move |_, _, cx| {
+                                cx.open_with_system(&dir);
+                                cx.open_url(&format!("{url}/create?import=1"));
+                            })
+                    }))
+            }))
+    }
+
+    fn open_in_deck(&mut self, file: &Path, cx: &mut Context<Self>) {
+        self.error = None;
+        let url = deck_url(file);
+        // Pelo `open`, e não pelo `cx.open_url`, que não avisa quando nenhum app aceita o endereço.
+        let opened = cx
+            .background_executor()
+            .spawn(async move { open::that_detached_with_timeout(url, Duration::from_secs(5)) });
+        cx.spawn(async move |this, cx| {
+            if opened.await.is_err() {
+                let _ = this.update(cx, |this, cx| {
+                    this.error = Some(
+                        "Não foi possível abrir o D.E.C.K. Confira se ele está instalado e atualizado, ou use \
+                         “Importar projeto” nele com o arquivo projeto.deck.json da pasta."
+                            .into(),
+                    );
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -744,6 +847,25 @@ fn convert_args(selection: &Selection, base: &Path, briefing_only: bool) -> Opti
     Some(args)
 }
 
+fn import_args(file: &Path, base: &Path) -> Vec<String> {
+    ["import".into(), file.display().to_string(), "--base".into(), base.display().to_string()].into()
+}
+
+/// O D.E.C.K instalado abre este endereço e importa o arquivo.
+fn deck_url(file: &Path) -> String {
+    format!("deck://import?file={}", percent_encode(&file.to_string_lossy()))
+}
+
+/// Como o `encodeURIComponent`, mas codifica também `!'()*`.
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Transparente e por cima do conteúdo: a barra lateral vai até o topo da janela.
@@ -782,6 +904,12 @@ impl Render for Workspace {
                 .child(muted("Escolha um projeto na lista ao lado.", cx))
                 .children(self.running.as_ref().map(|(label, _)| self.progress_row(label.clone(), cx)))
                 .children(self.error.clone().map(|error| div().max_w(px(480.)).child(Alert::error("error", error))))
+                .children(
+                    self.output
+                        .clone()
+                        .filter(|_| !self.busy())
+                        .map(|dir| div().w(px(480.)).child(self.finished(dir, cx))),
+                )
                 .into_any_element(),
         };
         let body = h_flex()
@@ -816,6 +944,20 @@ mod tests {
         assert_eq!(args(&["a", "b"], false).unwrap(), "convert p --base /x y --fresh");
         assert_eq!(args(&["b"], true).unwrap(), "convert p --base /x y --map b --briefing-only");
         assert_eq!(args(&[], false), None);
+    }
+
+    #[test]
+    fn builds_the_import_arguments() {
+        assert_eq!(import_args(Path::new("/a b.json"), Path::new("/x")), ["import", "/a b.json", "--base", "/x"]);
+    }
+
+    #[test]
+    fn encodes_the_path_for_the_deck() {
+        assert_eq!(
+            deck_url(Path::new("/a b/ação&#%+.json")),
+            "deck://import?file=%2Fa%20b%2Fa%C3%A7%C3%A3o%26%23%25%2B.json"
+        );
+        assert_eq!(deck_url(Path::new(r"C:\x\p.json")), "deck://import?file=C%3A%5Cx%5Cp.json");
     }
 
     #[test]

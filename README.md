@@ -27,9 +27,12 @@ cp .env.example .env   # escolha o modelo; a chave pode vir do shell (ex.: OPENA
 pnpm start list                              # ids dos seus projetos
 pnpm start convert <id> --briefing-only      # confere o que será enviado à IA
 pnpm start convert <id>                      # gera os entregáveis
+pnpm start import <arquivo>                  # grava os entregáveis de um projeto já exportado
 ```
 
 `pnpm start --help` mostra todas as opções. Se a geração for interrompida ou algum artefato falhar, rode o mesmo comando: ela continua de onde parou. Se o projeto mudou no Strateegia, use `--fresh` para gerar tudo de novo.
+
+O `import` lê um projeto exportado do D.E.C.K, da SofIA ou do Castor e grava os mesmos arquivos, sem usar a IA nem o Strateegia. Se a pasta já tiver um projeto, ele para sem mudar nada: use `--fresh` para substituir ou `--out <pasta>` para gravar em outra.
 
 ## App
 
@@ -38,6 +41,15 @@ pnpm app
 ```
 
 Abre uma janela para entrar no Strateegia, escolher o projeto, os mapas e a pasta onde salvar, e gerar os entregáveis, com o progresso na tela. A pasta escolhida é lembrada, e cada projeto ganha uma subpasta própria. É feito em Rust com [GPUI](https://gpui.rs) e usa o CLI em Node por trás.
+
+*Importar arquivo*, na barra lateral, faz o mesmo que o comando `import`. Como o resto do app, ele aparece depois de entrar no Strateegia. Na primeira vez, sem uma pasta de saída, o botão pede a pasta; clique de novo para escolher o arquivo.
+
+Quando os entregáveis ficam prontos, além de *Abrir pasta*:
+
+- **Abrir no D.E.C.K** abre o projeto no D.E.C.K instalado, que precisa ser de uma versão que aceite endereços `deck://import`.
+- **Abrir na SofIA** abre a SofIA no navegador e a pasta do projeto: em *Importar projeto*, escolha o `projeto.deck.json`. Nada do projeto vai no endereço. O botão só aparece com `SOFIA_URL` preenchida, no ambiente ou no arquivo de configuração (por exemplo, `SOFIA_URL=http://localhost:3000`).
+
+Os dois não aparecem depois de *Só o briefing*, que não gera o `projeto.deck.json`.
 
 *Configurar a IA* abre o arquivo com o modelo e a chave: o `.env` desta pasta ou, no app instalado, o `configuracao.txt` das preferências do usuário. A chave fica nesse arquivo em texto puro.
 
@@ -88,11 +100,12 @@ entregaveis/<projeto>/
   00-briefing.md        discussões do Strateegia, como foram enviadas à IA
   01-contexto.md … 05-arquitetura.md
   epicos/01-….md        um arquivo por épico, com histórias de usuário e cenários BDD
+  decisoes.md           decisões, premissas e riscos, se o projeto importado tiver
   projeto.deck.json     o projeto completo, para abrir no D.E.C.K ou no Sofia
 ```
 
-- **D.E.C.K:** use *Importar projeto* e escolha o `projeto.deck.json`.
-- **Sofia:** a API aceita o arquivo em `POST /api/project/starter/import` (com sessão iniciada). O app ainda não tem um botão para isso.
+- **D.E.C.K:** use *Abrir no D.E.C.K* no app ou, no D.E.C.K, *Importar projeto* e escolha o `projeto.deck.json`.
+- **SofIA:** em *Criar projeto*, use *Importar projeto* e escolha o `projeto.deck.json`. O botão chega à SofIA junto desta mudança e ainda não foi publicado.
 
 ## O que é lido do Strateegia
 

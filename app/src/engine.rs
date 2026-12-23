@@ -129,6 +129,12 @@ impl Engine {
         Ok(&self.config)
     }
 
+    /// Endereço da SofIA, em `SOFIA_URL`, no ambiente ou no arquivo de configuração.
+    pub fn sofia_url(&self) -> Option<String> {
+        let value = std::env::var("SOFIA_URL").ok().filter(|value| !value.trim().is_empty());
+        web_url(&value.or_else(|| config_value(&std::fs::read_to_string(&self.config).ok()?, "SOFIA_URL"))?)
+    }
+
     /// Roda um comando do CLI. Largar o future encerra o processo.
     pub async fn run(&self, args: &[String], token: &str, mut on_event: impl FnMut(Event)) -> Result<Outcome> {
         let mut env_file = OsString::from("--env-file-if-exists=");
@@ -190,6 +196,19 @@ impl Engine {
     }
 }
 
+/// O valor de uma linha `NOME=valor`, sem aspas nem comentário; a última vale, como no Node.
+fn config_value(text: &str, name: &str) -> Option<String> {
+    let value = text.lines().rev().find_map(|line| line.trim().strip_prefix(name)?.trim_start().strip_prefix('='))?;
+    Some(value.split('#').next()?.trim().trim_matches(['"', '\'']).to_string())
+}
+
+/// Só http e https, sem a barra do fim.
+fn web_url(value: &str) -> Option<String> {
+    let url = value.trim().trim_end_matches('/');
+    let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    (!host.is_empty()).then(|| url.to_string())
+}
+
 fn self_command(args: &[&str]) -> Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     command.args(args).stdin(Stdio::null()).kill_on_drop(true);
@@ -234,6 +253,16 @@ mod tests {
         std::fs::write(engine.config().unwrap(), "minha").unwrap();
         assert_eq!(std::fs::read_to_string(engine.config().unwrap()).unwrap(), "minha");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_the_sofia_address() {
+        let read = |text: &str| web_url(&config_value(text, "SOFIA_URL")?);
+        assert_eq!(read("AI_MODEL=x\nSOFIA_URL = \"https://a.b/\" # nota\n").unwrap(), "https://a.b");
+        assert_eq!(read("SOFIA_URL=http://localhost:3000").unwrap(), "http://localhost:3000");
+        for text in ["", "# SOFIA_URL=https://a.b", "SOFIA_URL=", "SOFIA_URL=https://", "SOFIA_URL=file:///x"] {
+            assert_eq!(read(text), None, "{text}");
+        }
     }
 
     /// Usa o CLI de verdade; a validação dos argumentos acontece antes de qualquer acesso à rede.
