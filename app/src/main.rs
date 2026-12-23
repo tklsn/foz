@@ -1,7 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod engine;
+mod keys;
 mod login;
+mod providers;
 mod settings;
 mod ui;
 

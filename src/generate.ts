@@ -1,17 +1,15 @@
 import {
-  createProvider,
   createState,
   importProject,
-  PROVIDER_URLS,
   runPipeline,
   type PipelineOptions,
   type PipelineState,
   type Provider,
-  type ProviderName,
 } from '@tklsn/generation-core'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DOCUMENTS, saveState, STATE_FILE, writeBriefing, writeDeliverables } from './deliverables.ts'
+import { createLLMProvider, isProviderId, PROVIDER_IDS } from './providers.ts'
 
 export interface Step {
   name: string
@@ -50,13 +48,10 @@ export function resolveProvider(value: string, apiKey?: string, baseURL?: string
   const slash = value.indexOf('/')
   const name = value.slice(0, slash)
   const model = value.slice(slash + 1)
-  if (slash < 1 || !model || !Object.hasOwn(PROVIDER_URLS, name)) {
-    throw new Error(`Modelo inválido: "${value}". Use provedor/modelo, com ${Object.keys(PROVIDER_URLS).join(', ')}.`)
+  if (slash < 1 || !model || !isProviderId(name)) {
+    throw new Error(`Modelo inválido: "${value}". Use provedor/modelo, com ${PROVIDER_IDS.join(', ')}.`)
   }
-  const provider = name as ProviderName
-  if (!apiKey && provider !== 'ollama' && provider !== 'lmstudio')
-    throw new Error(`Defina AI_API_KEY para usar ${name}.`)
-  return { provider: createProvider({ provider, apiKey, baseURL: baseURL || undefined }), providerName: name, model }
+  return { provider: createLLMProvider(name, { apiKey, baseURL }), providerName: name, model }
 }
 
 function loadState(input: GenerateInput): PipelineState {
