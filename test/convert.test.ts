@@ -322,7 +322,7 @@ describe('geração', () => {
     expect(resolveProvider('openrouter/meta/llama', 'k')).toMatchObject({
       providerName: 'openrouter',
       model: 'meta/llama',
-      concurrency: 4,
+      concurrency: 9,
     })
     expect(resolveProvider('ollama/granite4:350m')).toMatchObject({ model: 'granite4:350m', concurrency: 1 })
     expect(() => resolveProvider('openai/x')).toThrow('AI_API_KEY')

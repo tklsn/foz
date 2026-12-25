@@ -20,7 +20,7 @@
     "fmt:check": "oxfmt --check"
   },
   "dependencies": {
-    "@tklsn/generation-core": "^0.5.0",
+    "@tklsn/generation-core": "^0.5.2",
     "@tklsn/strateegia-sdk": "^1.0.4"
   },
   "devDependencies": {

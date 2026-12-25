@@ -113,7 +113,7 @@ Pontos visíveis dos mapas: divergência, convergência, ensaio, conversação, 
 
 O briefing inclui todas as contribuições. Se ele não couber no modelo, use `--map` para escolher mapas ou `--max-chars <n>` para limitar o tamanho: ficam as contribuições com mais apoios de cada pergunta, e o total omitido é informado.
 
-Com provedor remoto, até 4 passos de épicos (cenários BDD e histórias) são gerados ao mesmo tempo. Com servidor local, um por vez.
+Com provedor remoto, até 9 passos de épicos (cenários BDD e histórias) são gerados ao mesmo tempo. Com servidor local, um por vez.
 
 ## Privacidade
 
