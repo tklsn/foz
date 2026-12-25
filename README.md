@@ -113,6 +113,8 @@ Pontos visíveis dos mapas: divergência, convergência, ensaio, conversação, 
 
 O briefing inclui todas as contribuições. Se ele não couber no modelo, use `--map` para escolher mapas ou `--max-chars <n>` para limitar o tamanho: ficam as contribuições com mais apoios de cada pergunta, e o total omitido é informado.
 
+Com provedor remoto, até 4 passos de épicos (cenários BDD e histórias) são gerados ao mesmo tempo. Com servidor local, um por vez.
+
 ## Privacidade
 
 O texto das discussões é enviado ao provedor de IA escolhido. O nome de quem escreveu não é incluído, mas nomes citados dentro dos textos são. Para não enviar nada para fora, use um modelo local (Ollama ou LM Studio, por exemplo).

@@ -9,12 +9,15 @@ import {
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DOCUMENTS, saveState, STATE_FILE, writeBriefing, writeDeliverables } from './deliverables.ts'
-import { createLLMProvider, isProviderId, PROVIDER_IDS } from './providers.ts'
+import { createLLMProvider, isProviderId, PROVIDER_IDS, PROVIDERS } from './providers.ts'
 
 export interface Step {
   name: string
   status: 'pending' | 'running' | 'done' | 'failed'
 }
+
+/** Mais que isso rende pouco e aumenta o risco de o provedor recusar por excesso de requisições. */
+const REMOTE_CONCURRENCY = 4
 
 const STEP_STATUS: Record<string, Step['status']> = { DOING: 'running', SUCCESS: 'done', FAILURE: 'failed' }
 
@@ -27,6 +30,8 @@ export interface GenerateInput {
   providerName: string
   model: string
   profile?: PipelineOptions['profile']
+  /** Quantos passos de épico (BDD e histórias) gerar ao mesmo tempo. Padrão: 1. */
+  concurrency?: number
   /** Descarta o que já foi gerado em `dir`. */
   fresh?: boolean
   log?: (message: string) => void
@@ -43,7 +48,7 @@ export function findApiKey(model: string, env: NodeJS.ProcessEnv): string | unde
   return env[`${model.split('/')[0]!.toUpperCase()}_API_KEY`]
 }
 
-/** `provedor/modelo` → provedor pronto e nome do modelo. */
+/** `provedor/modelo` → provedor pronto, nome do modelo e quantos pedidos ele atende ao mesmo tempo. */
 export function resolveProvider(value: string, apiKey?: string, baseURL?: string) {
   const slash = value.indexOf('/')
   const name = value.slice(0, slash)
@@ -51,7 +56,13 @@ export function resolveProvider(value: string, apiKey?: string, baseURL?: string
   if (slash < 1 || !model || !isProviderId(name)) {
     throw new Error(`Modelo inválido: "${value}". Use provedor/modelo, com ${PROVIDER_IDS.join(', ')}.`)
   }
-  return { provider: createLLMProvider(name, { apiKey, baseURL }), providerName: name, model }
+  return {
+    provider: createLLMProvider(name, { apiKey, baseURL }),
+    providerName: name,
+    model,
+    // Servidor local costuma atender um pedido por vez.
+    concurrency: 'local' in PROVIDERS[name] ? 1 : REMOTE_CONCURRENCY,
+  }
 }
 
 function loadState(input: GenerateInput): PipelineState {
@@ -107,6 +118,7 @@ export async function generate(
   await runPipeline(state, {
     provider: input.provider,
     profile: input.profile,
+    concurrency: input.concurrency,
     retryDelayMs: input.retryDelayMs,
     onChange: (s) => {
       saveState(input.dir, s)
