@@ -1,4 +1,4 @@
-import { createState, exportProject, importProject, MockProvider } from '@tklsn/generation-core'
+import { createState, exampleFromSchema, exportProject, importProject, MockProvider } from '@tklsn/generation-core'
 import { importProject as importInDeck } from 'deck-generation-core'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -300,12 +300,31 @@ describe('geração', () => {
     expect(findApiKey('openai/m', { ...env, AI_BASE_URL: 'https://outra' })).toBeUndefined()
   })
 
+  it('gera vários épicos ao mesmo tempo, até o limite', async () => {
+    let active = 0
+    let max = 0
+    const provider = new MockProvider(async (call) => {
+      max = Math.max(max, ++active)
+      await new Promise((r) => setTimeout(r, 5))
+      active--
+      const example = exampleFromSchema(call.tool!.parameters) as Record<string, unknown>
+      if (call.tool!.name === 'create_epics')
+        example.epics = ['A', 'B', 'C'].map((name) => ({ name, description: `épico ${name}`, features: ['f'] }))
+      return JSON.stringify(example)
+    })
+    const { state, failed } = await generate({ ...input(provider), concurrency: 2 })
+    expect(max).toBe(2)
+    expect(failed).toEqual([])
+    expect(state.epics.map((e) => e.name)).toEqual(['A', 'B', 'C'])
+  })
+
   it('valida provedor, modelo e chave', () => {
     expect(resolveProvider('openrouter/meta/llama', 'k')).toMatchObject({
       providerName: 'openrouter',
       model: 'meta/llama',
+      concurrency: 4,
     })
-    expect(resolveProvider('ollama/granite4:350m').model).toBe('granite4:350m')
+    expect(resolveProvider('ollama/granite4:350m')).toMatchObject({ model: 'granite4:350m', concurrency: 1 })
     expect(() => resolveProvider('openai/x')).toThrow('AI_API_KEY')
     for (const bad of ['', 'gpt', 'toString/x', 'openai/'])
       expect(() => resolveProvider(bad, 'k')).toThrow('Modelo inválido')
