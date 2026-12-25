@@ -1,6 +1,6 @@
 {
   "name": "@tklsn/foz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Converte um projeto do Strateegia em entregáveis usando o motor do Sofia e do D.E.C.K.",
   "bin": {
