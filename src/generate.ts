@@ -16,8 +16,8 @@ export interface Step {
   status: 'pending' | 'running' | 'done' | 'failed'
 }
 
-/** Mais que isso rende pouco e aumenta o risco de o provedor recusar por excesso de requisições. */
-const REMOTE_CONCURRENCY = 4
+/** Cerca de um passo por épico em um projeto comum; acima disso rende pouco e aumenta o risco de erro 429. */
+const REMOTE_CONCURRENCY = 9
 
 const STEP_STATUS: Record<string, Step['status']> = { DOING: 'running', SUCCESS: 'done', FAILURE: 'failed' }
 
