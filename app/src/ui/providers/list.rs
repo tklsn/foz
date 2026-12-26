@@ -13,7 +13,7 @@ use super::{Found, ProvidersPage, count_models};
 use crate::providers::{Kind, PROVIDERS, Provider};
 
 impl ProvidersPage {
-    pub(super) fn list(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn list(&self, stacked: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let mut group = |name: &'static str, kinds: &[Kind]| {
             let rows: Vec<_> = PROVIDERS
                 .iter()
@@ -31,21 +31,33 @@ impl ProvidersPage {
                         .text_color(cx.theme().muted_foreground)
                         .child(name),
                 )
-                .children(rows)
+                .child(
+                    div()
+                        .grid()
+                        .gap_1()
+                        // Empilhada, a lista usa duas colunas para o cartão não ficar longe.
+                        .grid_cols(if stacked { 2 } else { 1 })
+                        .children(rows),
+                )
         };
         let local = group("Neste computador", &[Kind::Local]);
         let cloud = group("Na nuvem", &[Kind::Cloud, Kind::Custom]);
-        v_flex().w(px(210.)).flex_none().gap_4().child(local).child(cloud).when(!self.show_all, |this| {
-            this.child(
-                h_flex().child(
-                    Button::new("show-all-providers")
-                        .link()
-                        .small()
-                        .label(format!("Mostrar todos os {}", PROVIDERS.len()))
-                        .on_click(cx.listener(|this, _, _, cx| this.show_all(cx))),
-                ),
-            )
-        })
+        v_flex()
+            .map(|this| if stacked { this.w_full() } else { this.w(px(210.)).flex_none() })
+            .gap_4()
+            .child(local)
+            .child(cloud)
+            .when(!self.show_all, |this| {
+                this.child(
+                    h_flex().child(
+                        Button::new("show-all-providers")
+                            .link()
+                            .small()
+                            .label(format!("Mostrar todos os {}", PROVIDERS.len()))
+                            .on_click(cx.listener(|this, _, _, cx| this.show_all(cx))),
+                    ),
+                )
+            })
     }
 
     fn row(&self, provider: &'static Provider, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -59,6 +71,7 @@ impl ProvidersPage {
             .aria_label(format!("{}, {status}", provider.name))
             .tab_index(0)
             .w_full()
+            .min_w_0()
             .gap_2()
             .px_2()
             .py_1p5()

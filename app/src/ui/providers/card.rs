@@ -24,7 +24,6 @@ impl ProvidersPage {
         let in_use = settings.active().is_some_and(|active| active.provider.id == provider.id);
         let running = self.running.as_ref().map(|(label, _)| *label);
         v_flex()
-            .flex_1()
             .min_w_0()
             .gap_5()
             .p_5()
@@ -54,7 +53,7 @@ impl ProvidersPage {
                                 None => "Vale até você fechar o app.".into(),
                             };
                             this.child(
-                                h_flex().justify_between().child(muted(text, cx).text_xs()).child(
+                                h_flex().flex_wrap().justify_between().gap_2().child(muted(text, cx).text_xs()).child(
                                     Button::new("remove-key")
                                         .ghost()
                                         .xsmall()
@@ -78,7 +77,9 @@ impl ProvidersPage {
             }))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .justify_between()
+                    .gap_2()
                     .child(
                         Button::new("test-provider")
                             .outline()

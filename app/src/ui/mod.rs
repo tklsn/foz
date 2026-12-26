@@ -1,9 +1,14 @@
 //! Janela principal: entrar → escolher o projeto → gerar os entregáveis.
 
 mod activity;
+mod documents;
 mod finished;
+mod layout;
 mod project;
 mod providers;
+mod reader;
+#[cfg(test)]
+mod screens;
 mod sidebar;
 mod theme;
 mod welcome;
@@ -39,7 +44,7 @@ pub fn run() {
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1040.), px(720.)), cx))),
-            window_min_size: Some(size(px(760.), px(480.))),
+            window_min_size: Some(size(px(420.), px(480.))),
             // No Linux, quem desenha a moldura é o app. Nos outros sistemas, esta opção não muda nada.
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some(APP_ID.into()),

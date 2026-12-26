@@ -23,7 +23,8 @@ function render(project: ProjectContent, limit: number): Briefing {
   const contributions = (items: Contribution[], depth: number) => {
     for (const c of items.slice(0, limit)) {
       const support = c.agreements ? ` [${c.agreements} apoio${c.agreements > 1 ? 's' : ''}]` : ''
-      lines.push(`${'  '.repeat(depth)}- ${indent(c.text, depth)}${support}`)
+      const author = c.assistant ? ' [assistente de IA]' : ''
+      lines.push(`${'  '.repeat(depth)}- ${indent(c.text, depth)}${author}${support}`)
       contributions(c.replies, depth + 1)
     }
     const rest = count(items.slice(limit))

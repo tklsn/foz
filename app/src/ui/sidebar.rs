@@ -15,11 +15,14 @@ use gpui_kit::{
 };
 
 use super::activity::Activity;
+use super::layout::SIDEBAR_WIDTH;
 use super::widgets::{logo, muted, title};
 use crate::engine::Project;
 
 pub enum SidebarEvent {
     Open(Project),
+    /// Clicou no projeto que já está aberto: não há o que trocar, só o que fechar.
+    Current,
     Reload,
     Import,
     OpenProviders,
@@ -58,6 +61,11 @@ impl Sidebar {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |search, cx| search.focus(window, cx));
+    }
+
     pub fn set_open(&mut self, open: Option<String>, cx: &mut Context<Self>) {
         self.open = open;
         cx.notify();
@@ -90,7 +98,9 @@ impl Sidebar {
             })
             .child(SharedString::from(&project.title))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if !selected && !this.activity.read(cx).generating() {
+                if selected {
+                    cx.emit(SidebarEvent::Current)
+                } else if !this.activity.read(cx).generating() {
                     cx.emit(SidebarEvent::Open(open.clone()))
                 }
             }))
@@ -127,7 +137,7 @@ impl Render for Sidebar {
         let empty = rows.is_empty();
 
         v_flex()
-            .w(px(280.))
+            .w(SIDEBAR_WIDTH)
             .flex_none()
             .h_full()
             .pt(TITLE_BAR_HEIGHT)

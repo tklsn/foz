@@ -20,12 +20,12 @@
     "fmt:check": "oxfmt --check"
   },
   "dependencies": {
-    "@tklsn/generation-core": "^0.5.2",
-    "@tklsn/strateegia-sdk": "^1.0.4"
+    "@tklsn/generation-core": "^0.5.5",
+    "@tklsn/strateegia-sdk": "^2.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "deck-generation-core": "npm:@tklsn/generation-core@0.1.5",
     "esbuild": "^0.28.2",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",

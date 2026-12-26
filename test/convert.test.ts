@@ -1,5 +1,5 @@
-import { createState, exampleFromSchema, exportProject, importProject, MockProvider } from '@tklsn/generation-core'
-import { importProject as importInDeck } from 'deck-generation-core'
+import { createState, exportProject, importProject } from '@tklsn/generation-core'
+import { Users } from '@tklsn/strateegia-sdk'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,9 @@ import { buildBriefing, hasContent } from '../src/briefing.ts'
 import { importFile, STATE_FILE } from '../src/deliverables.ts'
 import { findApiKey, generate, resolveProvider, type Step } from '../src/generate.ts'
 import { signInWithApp } from '../src/login.ts'
+import { mock } from './mock.ts'
 import {
+  createClient,
   getProject,
   listProjects,
   plainText,
@@ -16,6 +18,7 @@ import {
   SessionExpiredError,
   signIn,
   toTree,
+  withoutNames,
 } from '../src/strateegia.ts'
 
 const position = (col: number) => ({ row: 0, col })
@@ -110,15 +113,27 @@ const API: Record<string, unknown> = {
 }
 
 const httpError = (status: number) => Object.assign(new Error('Bearer segredo'), { response: { status } })
-const get = async <T>(path: string, query?: Record<string, unknown>): Promise<T> => {
-  const key = query ? `${path}?${query.page}` : path
+type Answer = (path: string, page?: number) => unknown
+const answer: Answer = (path, page) => {
+  const key = page === undefined ? path : `${path}?${page}`
   if (!(key in API)) throw httpError(403)
-  return API[key] as T
+  return API[key]
 }
+/** O cliente de verdade do SDK, com as respostas dadas por `reply` no lugar da rede. */
+const client = (reply: Answer = answer) =>
+  createClient('t', {
+    adapter: async (config) => {
+      const data = reply(config.url!, config.params?.pageable?.page)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    },
+  })
+/** As respostas de sempre, com algumas trocadas ou acrescentadas. */
+const having = (changes: Record<string, unknown>) =>
+  client((path, page) => (path in changes ? changes[path] : answer(path, page)))
 
 describe('leitura do Strateegia', () => {
   it('lê todos os tipos de ponto na ordem do mapa, sem nomes de autores', async () => {
-    const project = await readProject(get, 'p1')
+    const project = await readProject(client(), 'p1')
     expect(project.warnings).toEqual(['Mapa "Descoberta", Informe broken: HTTP 403'])
     const { text, omitted } = buildBriefing(project, 60_000)
     expect(omitted).toBe(0)
@@ -128,38 +143,124 @@ describe('leitura do Strateegia', () => {
   })
 
   it('filtra por mapa e recusa mapa de outro projeto', async () => {
-    const project = await readProject(get, 'p1', ['m2'])
+    const project = await readProject(client(), 'p1', ['m2'])
     expect(project.maps.map((m) => m.id)).toEqual(['m2'])
     expect(hasContent(project)).toBe(false)
-    await expect(readProject(get, 'p1', ['zzz'])).rejects.toThrow('zzz')
+    await expect(readProject(client(), 'p1', ['zzz'])).rejects.toThrow('zzz')
   })
 
   it('não expõe a credencial que vem no erro HTTP', async () => {
-    const error = await readProject(get, 'outro').catch((e: Error) => e)
+    const error = await readProject(client(), 'outro').catch((e: Error) => e)
     expect((error as Error).message).toBe('Não foi possível ler o projeto outro (HTTP 403).')
   })
 
   it('para quando a sessão expira no meio da leitura', async () => {
-    const expired = async <T>(path: string, query?: Record<string, unknown>) => {
+    const expired = client((path, page) => {
       if (path.includes('notice-point')) throw httpError(401)
-      return get<T>(path, query)
-    }
+      return answer(path, page)
+    })
     await expect(readProject(expired, 'p1')).rejects.toThrow('sessão')
   })
 
   it('distingue sessão vencida de projeto ilegível', async () => {
-    const failing = (status: number) => () => Promise.reject({ response: { status } })
+    const failing = (status: number, data?: object) =>
+      client(() => {
+        throw { response: { status, data } }
+      })
     await expect(getProject(failing(401), 'p')).rejects.toThrow(SessionExpiredError)
     await expect(getProject(failing(404), 'p')).rejects.toThrow('HTTP 404')
     await expect(getProject(failing(403), 'p')).rejects.toThrow('HTTP 403')
-    const invalidToken = { status: 403, data: { instructions: 'Check authorization field in header' } }
-    await expect(getProject(() => Promise.reject({ response: invalidToken }), 'p')).rejects.toThrow(SessionExpiredError)
+    const invalidToken = failing(403, { instructions: 'Check authorization field in header' })
+    await expect(getProject(invalidToken, 'p')).rejects.toThrow(SessionExpiredError)
   })
 
   it('lista os projetos até uma página sem novidades', async () => {
     const page = [{ lab: { owner_name: 'Ana' }, projects: [{ id: 'p1', title: 'Horta' }] }]
     // Mesmo que o servidor ignore a paginação e repita a página, termina.
-    expect(await listProjects(async <T>() => page as T)).toEqual([{ id: 'p1', title: 'Horta', lab: 'Ana' }])
+    expect(await listProjects(client(() => page))).toEqual([{ id: 'p1', title: 'Horta', lab: 'Ana' }])
+  })
+
+  it('inclui resumos em dia, consenso, monitoramento e a marca de assistente', async () => {
+    const question = '/v1/divergence-point/d1/question/q1'
+    const report = structuredClone(API['/v1/divergence-point/d1/comment/report']) as any[]
+    report[0].comments[0].author = { ...author, name: 'Robô', is_assistant: true }
+    const project = await readProject(
+      having({
+        '/v1/project/p1': { ...(API['/v1/project/p1'] as object), ai_enabled: true },
+        '/v1/divergence-point/d1/comment/report': report,
+        [`${question}/summary`]: { summary: 'Fulana de Tal e @fulana\nquerem escolas', outdated: false },
+        [`${question}/analysis`]: {
+          outdated: false,
+          propositions: ['Começar por escolas, disse Fulana'],
+          roles: { motivators: ['Fulana de Tal'] },
+          maturity: { rating: 4 },
+        },
+        '/v1/convergence-point/c1': {
+          status: 'CLOSED',
+          questions: [{ text: 'X?', options: [], convergence_consensus_index: 0.7, lateo_decision: 'SECURE' }],
+        },
+        '/v1/monitor-point/o1/comments': [
+          { value: '10', message: 'Início', created_at: '2027-01-01T10:00:00', agreements: [], author },
+          {
+            value: '30',
+            message: 'Metade',
+            created_at: '2027-01-15T10:00:00',
+            agreements: [{}],
+            author,
+            replies: [{ text: 'Ótimo', agreements: [], author }],
+          },
+        ],
+      }),
+      'p1',
+    )
+    const { text } = buildBriefing(project)
+    expect(text).toContain('- Moradores [assistente de IA]\n')
+    expect(text).toContain('- Resumo da IA do Strateegia: participante e participante querem escolas\n')
+    expect(text).toContain('- Proposição da IA do Strateegia: Começar por escolas, disse participante\n')
+    expect(text).toContain('segundo a IA do Strateegia: 4\n')
+    expect(text).toContain('- Avaliação da votação: índice de consenso: 0.7; decisão segura\n')
+    expect(text).toContain('- 2027-01-15 · 30 · Metade [1 apoio]\n  - Ótimo\n- 2027-01-01 · 10 · Início')
+    expect(text).not.toMatch(/fulana/i)
+  })
+
+  it('só pede resumos se o projeto usa a IA, e ignora os desatualizados', async () => {
+    const asked: string[] = []
+    const reading = (ai_enabled: boolean) =>
+      client((path, page) => {
+        if (path === '/v1/project/p1') return { ...(API[path] as object), ai_enabled }
+        if (!/\/(summary|analysis)$/.test(path)) return answer(path, page)
+        asked.push(path)
+        return { summary: 'velho', outdated: true }
+      })
+    await readProject(reading(false), 'p1')
+    expect(asked).toEqual([])
+    const project = await readProject(reading(true), 'p1')
+    // Só a pergunta ativa que tem contribuições.
+    expect(asked).toHaveLength(2)
+    expect(buildBriefing(project).text).not.toContain('velho')
+  })
+
+  it('tenta de novo uma falha passageira nos dados extras e avisa se ela continuar', async () => {
+    const failing = (times: number) =>
+      client((path, page) => {
+        if (path !== '/v1/monitor-point/o1/comment-status' && !path.includes('o1/')) return answer(path, page)
+        if (times-- > 0) throw httpError(500)
+        return [{ value: '10', message: 'Início', agreements: [], replies: [] }]
+      })
+    const recovered = await readProject(failing(1), 'p1')
+    expect(buildBriefing(recovered).text).toContain('Início')
+    expect(recovered.warnings).toHaveLength(1)
+    const failed = await readProject(failing(9), 'p1')
+    expect(failed.warnings).toContain('atualizações do monitoramento (HTTP 500)')
+  })
+
+  it('tira nomes inteiros, sem mexer em pedaços de palavras', () => {
+    expect(withoutNames('Ana e Anabela; Ana Luz.', [{ name: 'Ana Luz' }])).toBe('participante e Anabela; participante.')
+    expect(withoutNames('nada', [])).toBe('nada')
+    const maria = [{ name: 'maria da Luz Silva', username: 'mari' }]
+    expect(withoutNames('Silva, MARIA e @mari pedem luz da rua; maria da luz silva concorda', maria)).toBe(
+      'participante, participante e participante pedem luz da rua; participante concorda',
+    )
   })
 
   it('resolve respostas órfãs e HTML', () => {
@@ -170,20 +271,26 @@ describe('leitura do Strateegia', () => {
 
 describe('login', () => {
   const users = (...answers: object[]) => {
-    const calls: Record<string, any>[] = []
-    return { calls, request: async <T>(p: object) => (calls.push(p), { data: answers.shift() as T }) }
+    const calls: { url?: string; headers: Record<string, unknown>; body: any }[] = []
+    const api = new Users({
+      adapter: async (config) => {
+        calls.push({ url: config.url, headers: config.headers, body: JSON.parse(config.data) })
+        return { data: answers.shift(), status: 200, statusText: 'OK', headers: {}, config }
+      },
+    })
+    return { calls, api }
   }
 
   it('entra com e-mail e senha', async () => {
-    const client = users({ access_token: 't' })
-    expect(await signIn('a@b.c', 'x', async () => '', client)).toBe('t')
-    expect(client.calls[0]!.headers.Authorization).toBe(`Basic ${btoa('a@b.c:x')}`)
+    const { api, calls } = users({ access_token: 't' })
+    expect(await signIn('a@b.c', 'x', async () => '', api)).toBe('t')
+    expect(calls[0]!.headers.Authorization).toBe(`Basic ${btoa('a@b.c:x')}`)
   })
 
   it('pede o código na verificação em duas etapas', async () => {
-    const client = users({ challenge_token: 'c' }, { access_token: 't' })
-    expect(await signIn('a', 'x', async () => '123456', client)).toBe('t')
-    expect(client.calls[1]!.body).toEqual({ challenge_token: 'c', code: '123456', trust_device: false })
+    const { api, calls } = users({ challenge_token: 'c' }, { access_token: 't' })
+    expect(await signIn('a', 'x', async () => '123456', api)).toBe('t')
+    expect(calls[1]!.body).toEqual({ challenge_token: 'c', code: '123456', trust_device: false })
   })
 
   it('usa o token da janela e explica quando não há um', async () => {
@@ -225,7 +332,7 @@ describe('geração', () => {
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-  const input = (provider = new MockProvider()) => ({
+  const input = (provider = mock()) => ({
     dir,
     title: 'Horta Urbana',
     briefing: 'material',
@@ -236,7 +343,7 @@ describe('geração', () => {
     retryDelayMs: 0,
   })
 
-  it('grava os entregáveis e um arquivo que o Deck e o Sofia importam', async () => {
+  it('grava os entregáveis e um arquivo que os outros apps importam', async () => {
     const progress: Step[][] = []
     const { state, files, failed } = await generate({ ...input(), onSteps: (steps) => progress.push(steps) })
     expect(failed).toEqual([])
@@ -244,23 +351,32 @@ describe('geração', () => {
     expect(progress[0]!.every((s) => s.status === 'pending')).toBe(true)
     expect(progress.some((steps) => steps.some((s) => s.status === 'running'))).toBe(true)
     expect(progress.at(-1)!.every((s) => s.status === 'done')).toBe(true)
-    expect(progress.at(-1)!).toHaveLength(6 + 2 * state.epics.length)
+    expect(progress.at(-1)!).toHaveLength(9 + 2 * state.epics.length)
     for (const file of files) expect(existsSync(join(dir, file)), file).toBe(true)
-    expect(files).toEqual(expect.arrayContaining(['02-requisitos.md', '05-arquitetura.md', STATE_FILE]))
+    expect(files).toEqual(
+      expect.arrayContaining([
+        '02-requisitos.md',
+        '05-arquitetura.md',
+        'personas.md',
+        'roadmap.md',
+        'decisoes.md',
+        STATE_FILE,
+      ]),
+    )
     expect(files.some((f) => f.startsWith('epicos/01-'))).toBe(true)
 
     const json = readFileSync(join(dir, STATE_FILE), 'utf8')
-    for (const read of [importProject, importInDeck]) {
-      const copy = read(json)
-      expect(copy.title).toBe('Horta Urbana')
-      expect(Object.keys(copy.documents)).toHaveLength(5)
-      expect(copy.epics).toHaveLength(state.epics.length)
-    }
+    expect(JSON.parse(json)).toMatchObject({ schemaVersion: 4, source: { app: 'foz', projectId: state.id } })
+    const copy = importProject(json)
+    expect(copy.title).toBe('Horta Urbana')
+    expect(Object.keys(copy.documents)).toHaveLength(5)
+    expect(Object.keys(copy.extras!)).toEqual(['personas', 'roadmap', 'decisoes'])
+    expect(copy.epics).toHaveLength(state.epics.length)
   })
 
   it('continua de onde parou, sem refazer o que já está pronto', async () => {
     let down = true
-    const flaky = new MockProvider()
+    const flaky = mock()
     const original = flaky.chatWithTool.bind(flaky)
     let calls = 0
     const wrap =
@@ -303,14 +419,13 @@ describe('geração', () => {
   it('gera vários épicos ao mesmo tempo, até o limite', async () => {
     let active = 0
     let max = 0
-    const provider = new MockProvider(async (call) => {
-      max = Math.max(max, ++active)
-      await new Promise((r) => setTimeout(r, 5))
-      active--
-      const example = exampleFromSchema(call.tool!.parameters) as Record<string, unknown>
-      if (call.tool!.name === 'create_epics')
-        example.epics = ['A', 'B', 'C'].map((name) => ({ name, description: `épico ${name}`, features: ['f'] }))
-      return JSON.stringify(example)
+    const provider = mock({
+      epics: ['A', 'B', 'C'],
+      before: async () => {
+        max = Math.max(max, ++active)
+        await new Promise((r) => setTimeout(r, 5))
+        active--
+      },
     })
     const { state, failed } = await generate({ ...input(provider), concurrency: 2 })
     expect(max).toBe(2)

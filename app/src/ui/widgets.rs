@@ -8,6 +8,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    scroll::ScrollableElement as _,
     spinner::Spinner,
     v_flex,
 };
@@ -48,6 +49,14 @@ pub fn progress_row(label: SharedString, on_cancel: impl Fn(&ClickEvent, &mut Wi
         .child(Spinner::new().small())
         .child(div().text_sm().child(label))
         .child(Button::new("cancel").outline().small().label("Cancelar").on_click(on_cancel))
+}
+
+/// Centraliza quando cabe; quando não cabe, rola desde o começo, que `justify_center` cortaria.
+pub fn centered_scroll(content: Div) -> impl IntoElement {
+    v_flex()
+        .size_full()
+        .overflow_y_scrollbar()
+        .child(content.w_full().flex_none().my_auto().items_center().px_6().py_4())
 }
 
 /// Uma escolha feita em outro lugar: o que vale agora e o botão para trocar.

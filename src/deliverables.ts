@@ -2,26 +2,16 @@
 import {
   artifactToMarkdown,
   exportProject,
-  ExportV1Schema,
   importProject,
   type DecisionSupport,
-  type DocumentKind,
   type Epic,
-  type ExportV1,
   type PipelineState,
 } from '@tklsn/generation-core'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { contentOf, FIELD_LABELS, PROJECT_STEPS } from './workflow.ts'
 
 export const STATE_FILE = 'projeto.deck.json'
-
-export const DOCUMENTS: [DocumentKind, string, string][] = [
-  ['expandedPrompt', '01-contexto.md', 'Contexto'],
-  ['requirementDocument', '02-requisitos.md', 'Requisitos'],
-  ['projectPlan', '03-plano.md', 'Plano do projeto'],
-  ['projectScope', '04-escopo.md', 'Escopo'],
-  ['projectArchitecture', '05-arquitetura.md', 'Arquitetura'],
-]
 
 export const slugify = (text: string) =>
   text
@@ -33,26 +23,14 @@ export const slugify = (text: string) =>
     .slice(0, 60)
     .replace(/-$/, '')
 
-/** Formato v1: o D.E.C.K (generation-core 0.1) só lê esse; o Sofia (0.2) lê os dois. */
-export function toExportV1(state: PipelineState): ExportV1 {
-  const { exportedAt, project, generation, status, artifacts, epics } = exportProject(state)
-  const file = {
-    schemaVersion: 1,
-    exportedAt,
-    project,
-    generation: { provider: generation.provider, model: generation.model, promptsVersion: generation.promptsVersion },
-    status,
-    artifacts: artifacts.map((a) => ({ ...a, content: JSON.stringify(a.content) })),
-    epics: epics.map((e) => ({ ...e, bdd: e.bdd && JSON.stringify(e.bdd) })),
-  }
-  return ExportV1Schema.parse(JSON.parse(JSON.stringify(file)))
-}
+/** A geração como estava antes do último `redo`. */
+export const BACKUP_FILE = 'projeto.anterior.deck.json'
 
 /** Grava em arquivo temporário e renomeia: uma interrupção não corrompe o progresso salvo. */
 export function saveState(dir: string, state: PipelineState) {
   mkdirSync(dir, { recursive: true })
   const target = join(dir, STATE_FILE)
-  writeFileSync(`${target}.tmp`, JSON.stringify(toExportV1(state), null, 2))
+  writeFileSync(`${target}.tmp`, JSON.stringify(exportProject(state, state.source?.app ?? 'foz'), null, 2))
   renameSync(`${target}.tmp`, target)
 }
 
@@ -90,7 +68,8 @@ const STATE_LABELS = {
   VALIDATED: 'validada',
   INVALIDATED: 'invalidada',
 }
-const LEVELS = ['', 'baixa', 'média', 'alta']
+const PROBABILITY = ['', 'baixa', 'média', 'alta']
+const IMPACT = ['', 'baixo', 'médio', 'alto']
 
 function decisionsMarkdown({ decisions, assumptions, risks }: DecisionSupport): string {
   const lines = ['# Decisões, premissas e riscos']
@@ -106,7 +85,7 @@ function decisionsMarkdown({ decisions, assumptions, risks }: DecisionSupport): 
   if (risks.length) lines.push('', '## Riscos', '')
   for (const r of risks)
     lines.push(
-      `- ${r.text} (probabilidade ${LEVELS[r.probability]}, impacto ${LEVELS[r.impact]})${r.plan ? `: ${r.plan}` : ''}`,
+      `- ${r.text} (probabilidade ${PROBABILITY[r.probability]}, impacto ${IMPACT[r.impact]})${r.plan ? `: ${r.plan}` : ''}`,
     )
   return `${lines.join('\n')}\n`
 }
@@ -116,20 +95,35 @@ export function writeBriefing(dir: string, text: string) {
   writeFileSync(join(dir, '00-briefing.md'), `${text}\n`)
 }
 
+const epicFile = (epic: Epic, index: number) =>
+  `epicos/${String(index + 1).padStart(2, '0')}-${slugify(epic.name) || 'epico'}.md`
+
+/** Onde ler o resultado de um passo, relativo a `dir`; a lista de épicos está no índice. `undefined` se não há arquivo. */
+export function stepFile(dir: string, state: PipelineState, kind: string, epicIndex?: number): string | undefined {
+  const own: Record<string, string> = { epics: 'README.md', decisoes: 'decisoes.md' }
+  const file =
+    epicIndex === undefined
+      ? (PROJECT_STEPS[kind]?.file ?? own[kind])
+      : state.epics[epicIndex] && epicFile(state.epics[epicIndex], epicIndex)
+  return file && existsSync(join(dir, file)) ? file : undefined
+}
+
 /** Grava o que já foi gerado e um índice. Devolve os caminhos relativos a `dir`. */
 export function writeDeliverables(dir: string, state: PipelineState): string[] {
+  const fromStrateegia = !state.source || state.source.app === 'foz'
   const files: [string, string][] = [
-    ['00-briefing.md', state.source ? 'Briefing' : 'Briefing (discussões do Strateegia)'],
+    ['00-briefing.md', fromStrateegia ? 'Briefing (discussões do Strateegia)' : 'Briefing'],
   ]
   mkdirSync(join(dir, 'epicos'), { recursive: true })
 
-  for (const [kind, file, title] of DOCUMENTS) {
-    const content = state.documents[kind]
+  for (const [kind, { file, title }] of Object.entries(PROJECT_STEPS)) {
+    if (!file) continue
+    const content = contentOf(state, kind)
     if (!content) {
       rmSync(join(dir, file), { force: true })
       continue
     }
-    writeFileSync(join(dir, file), `# ${title}\n\n${artifactToMarkdown(content)}\n`)
+    writeFileSync(join(dir, file), `# ${title}\n\n${artifactToMarkdown(content, FIELD_LABELS)}\n`)
     files.push([file, title])
   }
 
@@ -138,7 +132,7 @@ export function writeDeliverables(dir: string, state: PipelineState): string[] {
     if (/^\d{2,}-.*\.md$/.test(file)) rmSync(join(dir, 'epicos', file))
   }
   for (const [i, epic] of state.epics.entries()) {
-    const file = `epicos/${String(i + 1).padStart(2, '0')}-${slugify(epic.name) || 'epico'}.md`
+    const file = epicFile(epic, i)
     writeFileSync(join(dir, file), epicMarkdown(epic))
     files.push([file, `Épico: ${epic.name}`])
   }
