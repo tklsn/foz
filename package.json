@@ -1,6 +1,6 @@
 {
   "name": "@tklsn/foz",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Converte as discussões de um projeto do Strateegia em entregáveis, com IA.",
   "homepage": "https://github.com/tklsn/foz#readme",
