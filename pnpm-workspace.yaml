@@ -2,4 +2,4 @@
 allowBuilds:
   esbuild: false
 minimumReleaseAgeExclude:
-  - '@tklsn/*' # pacotes internos: não esperar a idade mínima de release
+  - '@tklsn/*' # pacotes da TKLSN: não esperar a idade mínima de release

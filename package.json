@@ -2,7 +2,15 @@
   "name": "@tklsn/foz",
   "version": "0.2.0",
   "private": true,
-  "description": "Converte um projeto do Strateegia em entregáveis usando o motor do Sofia e do D.E.C.K.",
+  "description": "Converte as discussões de um projeto do Strateegia em entregáveis, com IA.",
+  "homepage": "https://github.com/tklsn/foz#readme",
+  "bugs": "https://github.com/tklsn/foz/issues",
+  "license": "MIT",
+  "author": "TKLSN",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tklsn/foz.git"
+  },
   "bin": {
     "foz": "./src/cli.ts"
   },
@@ -13,6 +21,7 @@
     "app:package": "node scripts/prepare-engine.mjs && cargo build --release --manifest-path app/Cargo.toml && cd app && cargo packager --release",
     "app:appimage": "scripts/appimage.sh",
     "app:build": "cargo build --release --manifest-path app/Cargo.toml",
+    "release": "node scripts/release.mjs",
     "test": "vitest run",
     "typecheck": "tsc",
     "lint": "oxlint",
@@ -26,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "changelogen": "^0.6.2",
     "esbuild": "^0.28.2",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",

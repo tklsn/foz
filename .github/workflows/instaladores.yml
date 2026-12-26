@@ -27,11 +27,15 @@ jobs:
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # para conferir se a tag está na main
 
-      - name: A tag e o app têm a mesma versão
+      - name: A tag está na main e tem a versão do app
         if: github.ref_type == 'tag'
         shell: bash
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml
 
       - uses: pnpm/action-setup@v4
         with:
