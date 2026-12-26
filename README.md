@@ -2,16 +2,20 @@
 
 # Foz
 
-**Das discussões às entregas.** O Foz converte um projeto do [Strateegia](https://strateegia.digital) em entregáveis, usando o motor de geração do **Sofia** e do **D.E.C.K** ([`@tklsn/generation-core`](https://github.com/tklsn/generation-core)).
+**Das discussões às entregas.** O Foz converte um projeto do [Strateegia](https://strateegia.digital) em entregáveis, com o provedor de IA que você escolher, inclusive no seu computador. A geração usa o [`@tklsn/generation-core`](https://github.com/tklsn/generation-core), o mesmo motor do [D.E.C.K](https://github.com/tklsn/deck).
 
 ```
 projeto do Strateegia → briefing → contexto → personas → requisitos → plano → escopo → arquitetura
                       → épicos (BDD + histórias) → roadmap → decisões, premissas e riscos
 ```
 
+**In English:** Foz turns the discussions of a Strateegia project into software project documents (brief, requirements, plan, scope, architecture, epics, user stories and BDD scenarios), using the AI provider you choose. The app and its documentation are in Brazilian Portuguese.
+
+Só quer usar? Baixe o instalador na [página de releases](https://github.com/tklsn/foz/releases/latest) e veja [Instaladores](#instaladores). Para rodar a partir do código, siga abaixo.
+
 ## Instalar
 
-Requer Node 22.18+ e pnpm. Os pacotes `@tklsn/*` são privados: coloque um token do GitHub com `read:packages` no seu `~/.npmrc` (não no do projeto):
+Requer Node 22.18+ e pnpm. Os pacotes `@tklsn/*` ficam no GitHub Packages, que pede um token até para pacotes públicos. Crie um [token clássico](https://github.com/settings/tokens) com `read:packages` e coloque-o no seu `~/.npmrc` (não no do projeto):
 
 ```
 //npm.pkg.github.com/:_authToken=<seu token>
@@ -90,7 +94,7 @@ pnpm app:package                       # em app/dist/instaladores/
 pnpm app:appimage                      # no Linux, depois do .deb
 ```
 
-O workflow *Instaladores* gera todos. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, igual à versão em `app/Cargo.toml`, também publica um release. Criar o release pela página do GitHub dá no mesmo: os instaladores são anexados a ele quando ficam prontos.
+O workflow *Instaladores* gera todos. Rodado à mão, ele só os guarda como artefatos; uma tag `v*`, criada pelo `pnpm release`, também publica um release (veja o [CONTRIBUTING.md](CONTRIBUTING.md#publicar-uma-versão)).
 
 Os instaladores não são assinados com certificado. No macOS, se a abertura for bloqueada, libere em *Ajustes do Sistema → Privacidade e Segurança*. No Windows, o SmartScreen pede para confirmar em *Mais informações → Executar assim mesmo*.
 
@@ -119,7 +123,7 @@ entregaveis/<projeto>/
 O `projeto.deck.json` sai na versão 4 do [formato do generation-core](https://github.com/tklsn/generation-core/blob/main/docs/formato-do-projeto.md), que versões do D.E.C.K anteriores à 2.3.1 recusam. O Foz continua lendo os arquivos antigos: uma geração feita por uma versão anterior ganha só as etapas que faltam. As decisões, premissas e riscos são sugestões da IA; as de um projeto importado, ou que você mudou no D.E.C.K, nunca são trocadas.
 
 - **D.E.C.K:** use *Abrir no D.E.C.K* no app ou, no D.E.C.K, *Importar projeto* e escolha o `projeto.deck.json`.
-- **SofIA:** em *Criar projeto*, use *Importar projeto* e escolha o `projeto.deck.json`. O botão chega à SofIA junto desta mudança e ainda não foi publicado.
+- **SofIA:** em *Criar projeto*, use *Importar projeto* e escolha o `projeto.deck.json`.
 
 ## O que é lido do Strateegia
 
@@ -159,3 +163,11 @@ cd app && cargo test && cargo clippy --all-targets && cargo fmt --check
 | `src/workflow.ts` | passos da geração: os do pacote e os do Foz (personas, roadmap, decisões) |
 | `src/generate.ts` | roda, continua, cancela ou refaz o pipeline |
 | `src/deliverables.ts` | grava Markdown e `.deck.json` |
+
+## Contribuir
+
+Veja o [CONTRIBUTING.md](CONTRIBUTING.md). Para relatar uma falha de segurança, siga o [SECURITY.md](SECURITY.md).
+
+## Licença
+
+[MIT](LICENSE). O Foz é mantido pela TKLSN (The Koala Solution). É um produto à parte do Strateegia.

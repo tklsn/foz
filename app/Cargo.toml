@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 description = "Das discussões do Strateegia aos entregáveis"
 authors = ["The Koala Solution"]
+license = "MIT"
+repository = "https://github.com/tklsn/foz"
 
 [dependencies]
 anyhow = "1"
