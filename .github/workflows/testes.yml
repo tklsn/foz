@@ -42,6 +42,19 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      # Alguns testes do app rodam o motor.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com/
+          scope: '@tklsn'
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Dependências do sistema
         run: |
           sudo apt-get update
