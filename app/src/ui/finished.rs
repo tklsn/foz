@@ -3,19 +3,27 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, button::Button, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ClickEvent, FontWeight, Window, div};
+use gpui_kit::{App, ClickEvent, FontWeight, Window, div, px};
 
 use super::widgets::display_path;
 
 /// O projeto completo, gravado pelo motor (`STATE_FILE` em src/deliverables.ts).
 const STATE_FILE: &str = "projeto.deck.json";
+/// O índice dos entregáveis, com links para todos.
+pub const INDEX: &str = "README.md";
+const BRIEFING: &str = "00-briefing.md";
 
 /// Sem `sofia`, o endereço dela, o botão correspondente não aparece.
 pub fn finished(
     dir: PathBuf,
     sofia: Option<String>,
+    on_read: impl Fn(&'static str, &mut Window, &mut App) + 'static,
     on_deck: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
@@ -29,40 +37,56 @@ pub fn finished(
         .border_1()
         .border_color(cx.theme().success)
         .child(
+            // Sem largura, os botões descem para baixo do caminho.
             h_flex()
+                .flex_wrap()
                 .gap_3()
-                .child(Icon::new(IconName::CircleCheck).text_color(cx.theme().success))
                 .child(
-                    v_flex()
+                    h_flex()
                         .flex_1()
-                        .min_w_0()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Pronto"))
+                        .min_w(px(220.))
+                        .gap_3()
+                        .child(Icon::new(IconName::CircleCheck).text_color(cx.theme().success))
                         .child(
-                            div()
-                                .truncate()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(display_path(&dir)),
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Pronto"))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(display_path(&dir)),
+                                ),
                         ),
                 )
                 .child(
-                    Button::new("open-output")
-                        .outline()
-                        .small()
-                        .label("Abrir pasta")
-                        .on_click(move |_, _, cx| cx.open_with_system(&dir)),
+                    h_flex()
+                        .gap_2()
+                        .child(Button::new("read-output").primary().small().label("Ler").on_click(
+                            move |_, window, cx| on_read(if has_state { INDEX } else { BRIEFING }, window, cx),
+                        ))
+                        .child(
+                            Button::new("open-output")
+                                .outline()
+                                .small()
+                                .label("Abrir pasta")
+                                .on_click(move |_, _, cx| cx.open_with_system(&dir)),
+                        ),
                 ),
         )
         .when(has_state, |this| {
             this.child(
                 h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         Button::new("open-deck")
                             .outline()
                             .small()
                             .label("Abrir no D.E.C.K")
-                            .tooltip("Precisa do D.E.C.K instalado, em uma versão que aceite abrir este arquivo")
+                            .tooltip("Precisa do D.E.C.K 2.3.1 ou mais novo instalado")
                             .on_click(on_deck),
                     )
                     .children(sofia.map(|(url, dir)| {

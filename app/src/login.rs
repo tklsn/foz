@@ -13,7 +13,8 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
-use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebViewBuilder};
+use wry::cookie::{Cookie, Expiration, time::OffsetDateTime};
+use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
 pub const OK: i32 = 0;
 pub const FAILED: i32 = 1;
@@ -23,6 +24,8 @@ pub const SIGNED_OUT: i32 = 3;
 
 const APP: &str = "https://app.strateegia.digital/";
 const LOAD_TIMEOUT: Duration = Duration::from_secs(25);
+/// Quem decide se a sessão ainda vale é o Strateegia; isto só diz até quando guardá-la.
+const KEEP_SESSION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// A sessão fica em cookies HttpOnly. O app web marca `session` no localStorage quando o login termina
 /// (inclusive com 2FA, Google ou Microsoft) e a renova por este endpoint, que devolve o token no corpo.
@@ -81,6 +84,32 @@ fn host_of(url: &str) -> String {
 
 fn data_dir() -> Option<std::path::PathBuf> {
     dirs::data_local_dir().map(|dir| dir.join("strateegia-deliverables"))
+}
+
+/// O cookie com validade, se for um temporário do Strateegia; os do Google e da Microsoft ficam como estão.
+fn kept(mut cookie: Cookie<'static>, until: OffsetDateTime) -> Option<Cookie<'static>> {
+    let domain = cookie.domain()?.trim_start_matches('.');
+    let ours = domain == "strateegia.digital" || domain.ends_with(".strateegia.digital");
+    if !ours || cookie.expires_datetime().is_some() || cookie.max_age().is_some() {
+        return None;
+    }
+    // Vale para todos os subdomínios, inclusive o da API, só com um ponto na frente. A leitura do cookie tira um
+    // ponto, e regravá-lo sem ele o prenderia ao domínio principal: por isso são dois.
+    if domain == "strateegia.digital" {
+        cookie.set_domain("..strateegia.digital");
+    }
+    cookie.set_expires(Expiration::DateTime(until));
+    Some(cookie)
+}
+
+/// Sem “manter conectado”, os cookies da sessão são temporários e somem com este processo: o app pediria login a
+/// cada abertura. *Sair da conta* os apaga.
+fn keep_session(webview: &WebView) -> wry::Result<()> {
+    let until = OffsetDateTime::now_utc() + KEEP_SESSION;
+    for cookie in webview.cookies()?.into_iter().filter_map(|cookie| kept(cookie, until)) {
+        webview.set_cookie(&cookie)?;
+    }
+    Ok(())
 }
 
 pub enum Mode {
@@ -179,6 +208,10 @@ pub fn run(mode: Mode) -> anyhow::Result<()> {
                 }
             }
             Event::UserEvent(Message::Token { token }) => {
+                // Sem isto o login ainda vale para agora.
+                if keep_session(&webview).is_err() {
+                    eprintln!("a sessão não foi guardada para a próxima vez");
+                }
                 let mut out = std::io::stdout();
                 let written = out.write_all(token.as_bytes()).and_then(|()| out.flush());
                 finish(if written.is_ok() { OK } else { FAILED });
@@ -248,6 +281,26 @@ mod tests {
             assert!(parse_message(page, body).is_none(), "{page}");
         }
         assert!(parse_message(APP, "lixo").is_none());
+    }
+
+    #[test]
+    fn keeps_only_temporary_cookies_of_strateegia() {
+        let until = OffsetDateTime::UNIX_EPOCH + KEEP_SESSION;
+        let kept = |text: &str| kept(Cookie::parse(text.to_string()).unwrap(), until);
+        let cookie = kept("s=1; Domain=api.strateegia.digital; Path=/; HttpOnly; Secure").unwrap();
+        assert_eq!(cookie.expires_datetime(), Some(until));
+        assert_eq!((cookie.http_only(), cookie.secure(), cookie.path()), (Some(true), Some(true), Some("/")));
+        // É assim que o WebView recebe o domínio.
+        assert_eq!(cookie.domain(), Some("api.strateegia.digital"));
+        assert_eq!(kept("s=1; Domain=.strateegia.digital").unwrap().domain(), Some(".strateegia.digital"));
+        for other in [
+            "s=1",
+            "s=1; Domain=accounts.google.com",
+            "s=1; Domain=notstrateegia.digital",
+            "s=1; Domain=strateegia.digital; Max-Age=60",
+        ] {
+            assert!(kept(other).is_none(), "{other}");
+        }
     }
 
     #[test]

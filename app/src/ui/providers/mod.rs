@@ -16,8 +16,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, Entity, EventEmitter, SharedString, Subscription, Task, Window, px};
+use gpui_kit::{Context, Div, Entity, EventEmitter, SharedString, Subscription, Task, Window, div, px};
 
+use super::layout::content_width;
 use super::widgets::{muted, title};
 use crate::engine::{Engine, Model};
 use crate::providers::{self, Kind, PROVIDERS, Provider};
@@ -140,13 +141,17 @@ impl ProvidersPage {
 }
 
 impl Render for ProvidersPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Sem largura para a lista e o cartão lado a lado, um fica embaixo do outro.
+        let stacked = content_width(window) < px(560.);
         let header: Div = h_flex()
             .items_start()
             .justify_between()
             .gap_4()
             .child(
                 v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .gap_1()
                     .child(title("Provedores de IA").text_2xl())
                     .child(muted("As chaves ficam neste computador e só vão para o provedor escolhido.", cx)),
@@ -163,12 +168,20 @@ impl Render for ProvidersPage {
         v_flex()
             .w_full()
             .max_w(px(860.))
-            .px_8()
+            .map(|this| if stacked { this.px_4() } else { this.px_8() })
             .pt_4()
             .pb_8()
             .gap_6()
             .child(header)
-            .child(h_flex().items_start().gap_6().child(self.list(cx)).child(self.card(cx)))
+            .child(if stacked {
+                v_flex().gap_6().child(self.list(true, cx)).child(self.card(cx))
+            } else {
+                h_flex()
+                    .items_start()
+                    .gap_6()
+                    .child(self.list(false, cx))
+                    .child(div().flex_1().min_w_0().child(self.card(cx)))
+            })
     }
 }
 

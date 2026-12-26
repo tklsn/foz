@@ -41,7 +41,7 @@ impl ProvidersPage {
                     .focus_visible(|style| style.bg(cx.theme().accent))
                     .child(div().min_w_0().truncate().child(id.clone()))
                     .when(model.name != model.id, |this| {
-                        this.child(muted(&model.name, cx).flex_none().max_w(px(180.)).truncate().text_xs())
+                        this.child(muted(&model.name, cx).min_w_0().max_w(px(180.)).truncate().text_xs())
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.fields.model.update(cx, |input, cx| input.set_value(id.clone(), window, cx));

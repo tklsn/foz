@@ -2,11 +2,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
-use smol::io::{AsyncBufReadExt, BufReader};
-use smol::process::Command;
+use smol::channel::Receiver;
+use smol::io::{AsyncBufReadExt, AsyncWriteExt as _, BufReader};
+use smol::process::{ChildStdin, Command};
 use smol::stream::StreamExt;
 
 use crate::login;
@@ -42,21 +44,53 @@ pub enum StepStatus {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Step {
+    /// Nome curto, para pedir a etapa de novo: `roadmap`, `historias:2`.
+    pub id: String,
     pub name: String,
     pub status: StepStatus,
+    /// Onde ler o resultado, relativo à pasta do projeto.
+    pub file: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Projects { projects: Vec<Project> },
-    Maps { maps: Vec<Map> },
-    Models { models: Vec<Model> },
-    Steps { steps: Vec<Step> },
-    Log { message: String },
-    Warning { message: String },
-    Done { dir: PathBuf },
-    Error { message: String, expired: bool },
+    Projects {
+        projects: Vec<Project>,
+    },
+    Maps {
+        maps: Vec<Map>,
+    },
+    Models {
+        models: Vec<Model>,
+    },
+    /// `dir` é a pasta do projeto a que as etapas pertencem.
+    Steps {
+        dir: PathBuf,
+        steps: Vec<Step>,
+    },
+    /// Quanto a etapa já escreveu.
+    Progress {
+        id: String,
+        chars: usize,
+    },
+    Log {
+        message: String,
+    },
+    Warning {
+        message: String,
+    },
+    Done {
+        dir: PathBuf,
+    },
+    /// Sem `dir`, nada chegou a ser gerado.
+    Cancelled {
+        dir: Option<PathBuf>,
+    },
+    Error {
+        message: String,
+        expired: bool,
+    },
 }
 
 pub enum Outcome {
@@ -83,6 +117,9 @@ pub struct Access {
     pub ai: Option<Active>,
     pub key: Option<String>,
 }
+
+/// Quanto o motor tem para salvar e sair depois de um pedido de cancelamento.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
 
 const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
@@ -116,8 +153,15 @@ impl Engine {
         }
     }
 
-    /// Roda um comando do CLI. Largar o future encerra o processo.
-    pub async fn run(&self, args: &[String], access: &Access, mut on_event: impl FnMut(Event)) -> Result<Outcome> {
+    /// Roda um comando do CLI. Largar o future encerra o processo; uma mensagem em `cancel` pede que ele salve
+    /// o que ficou pronto e saia.
+    pub async fn run(
+        &self,
+        args: &[String],
+        access: &Access,
+        cancel: Option<&Receiver<()>>,
+        mut on_event: impl FnMut(Event),
+    ) -> Result<Outcome> {
         let mut command = Command::new(&self.node);
         // Sem isto, o Node abre uma janela de console.
         #[cfg(windows)]
@@ -134,22 +178,30 @@ impl Engine {
             )
             .env("AI_BASE_URL", access.ai.as_ref().map(|ai| ai.url.as_str()).unwrap_or_default())
             .env("AI_API_KEY", access.key.as_deref().unwrap_or_default())
-            .stdin(Stdio::null())
+            .stdin(if cancel.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .with_context(|| format!("Não foi possível iniciar o Node ({})", self.node.display()))?;
 
+        let stdin = child.stdin.take();
         let mut lines = BufReader::new(child.stdout.take().context("sem stdout")?).lines();
         let mut failure = None;
-        while let Some(line) = lines.next().await {
-            match serde_json::from_str(&line?) {
-                Ok(Event::Error { expired: true, .. }) => failure = Some(Ok(Outcome::Expired)),
-                Ok(Event::Error { message, .. }) => failure = Some(Err(anyhow::anyhow!(message))),
-                Ok(event) => on_event(event),
-                // Texto solto de alguma dependência.
-                Err(_) => {}
+        let read = async {
+            while let Some(line) = lines.next().await {
+                match serde_json::from_str(&line?) {
+                    Ok(Event::Error { expired: true, .. }) => failure = Some(Ok(Outcome::Expired)),
+                    Ok(Event::Error { message, .. }) => failure = Some(Err(anyhow::anyhow!(message))),
+                    Ok(event) => on_event(event),
+                    // Texto solto de alguma dependência.
+                    Err(_) => {}
+                }
             }
+            Ok(())
+        };
+        match (cancel, stdin) {
+            (Some(cancel), Some(stdin)) => smol::future::or(read, stop_when_asked(cancel, stdin)).await?,
+            _ => read.await?,
         }
         let status = child.status().await?;
         match failure {
@@ -164,7 +216,7 @@ impl Engine {
         let args = ["models".to_string(), ai.provider.id.to_string()];
         let mut found = Vec::new();
         let access = Access { ai: Some(ai), key, ..Default::default() };
-        self.run(&args, &access, |event| {
+        self.run(&args, &access, None, |event| {
             if let Event::Models { models } = event {
                 found = models;
             }
@@ -194,6 +246,18 @@ impl Engine {
     }
 }
 
+/// Só termina se o motor não sair a tempo: quem espera por isto larga o processo.
+async fn stop_when_asked(cancel: &Receiver<()>, mut stdin: ChildStdin) -> Result<()> {
+    if cancel.recv().await.is_err() {
+        return smol::future::pending().await;
+    }
+    // Se a escrita falhar, o motor já está saindo.
+    let _ = stdin.write_all(b"cancel\n").await;
+    let _ = stdin.flush().await;
+    smol::Timer::after(CANCEL_TIMEOUT).await;
+    bail!("A geração não parou a tempo e foi encerrada. O que já estava pronto continua salvo.")
+}
+
 fn self_command(args: &[&str]) -> Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     command.args(args).stdin(Stdio::null()).kill_on_drop(true);
@@ -212,6 +276,25 @@ mod tests {
             Event::Maps { maps: vec![Map { id: "1".into(), title: "M".into() }] }
         );
         assert_eq!(parse(r#"{"type":"done","dir":"/x"}"#), Event::Done { dir: "/x".into() });
+        assert_eq!(
+            parse(
+                r#"{"type":"steps","dir":"/x","steps":[{"id":"historias:2","name":"H","status":"done","file":"epicos/02-b.md"}]}"#
+            ),
+            Event::Steps {
+                dir: "/x".into(),
+                steps: vec![Step {
+                    id: "historias:2".into(),
+                    name: "H".into(),
+                    status: StepStatus::Done,
+                    file: Some("epicos/02-b.md".into())
+                }]
+            }
+        );
+        assert_eq!(
+            parse(r#"{"type":"progress","id":"plano","chars":12}"#),
+            Event::Progress { id: "plano".into(), chars: 12 }
+        );
+        assert_eq!(parse(r#"{"type":"cancelled"}"#), Event::Cancelled { dir: None });
     }
 
     #[test]
@@ -236,8 +319,36 @@ mod tests {
     fn reports_the_error_of_the_cli() {
         let engine = Engine::from_env();
         let args = ["convert", "p", "--max-chars", "x"].map(String::from);
-        let error = smol::block_on(engine.run(&args, &Access::default(), |_| {})).err().unwrap();
+        let error = smol::block_on(engine.run(&args, &Access::default(), None, |_| {})).err().unwrap();
         assert!(error.to_string().contains("--max-chars"), "{error}");
+    }
+
+    /// O servidor aceita o pedido e nunca responde: sem o cancelamento, o comando não terminaria.
+    #[test]
+    fn cancels_a_running_generation() {
+        let dir = std::env::temp_dir().join(format!("foz-cancelar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = r#"{"schemaVersion":3,"exportedAt":"2026-12-25T00:00:00.000Z",
+            "project":{"id":"p","title":"P","prompt":"x","language":"pt-BR","createdAt":"2026-12-25T00:00:00.000Z"},
+            "generation":{"promptsVersion":"v2"},"status":{},"artifacts":[],"epics":[]}"#;
+        std::fs::write(dir.join("projeto.deck.json"), state).unwrap();
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/", server.local_addr().unwrap());
+        let ai = Active { provider: crate::providers::find("ollama").unwrap(), url, model: "m".into() };
+        let access = Access { ai: Some(ai), ..Default::default() };
+        let args = ["redo".to_string(), dir.display().to_string(), "contexto".into()];
+        let (ask, cancel) = smol::channel::bounded(1);
+        let mut last = None;
+        let outcome = smol::block_on(Engine::from_env().run(&args, &access, Some(&cancel), |event| {
+            if matches!(&event, Event::Steps { steps, .. } if steps[0].status == StepStatus::Running) {
+                let _ = ask.try_send(());
+            }
+            last = Some(event);
+        }));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(matches!(outcome, Ok(Outcome::Finished)));
+        assert!(matches!(last, Some(Event::Cancelled { dir: Some(_) })), "{last:?}");
     }
 
     #[test]
