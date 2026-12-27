@@ -19,7 +19,7 @@ if (git('status', '--porcelain')) {
 
 run('git', 'switch', 'main')
 run('git', 'pull', '--ff-only', '--tags')
-run('changelogen', '--bump')
+run('changelogen', '--bump', '--hideAuthorEmail')
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 const tag = `v${version}`
